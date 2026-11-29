@@ -3,7 +3,7 @@ name: Deploy V2 and V3 to GitHub Pages
 on:
   push:
     branches:
-      - main
+      - v3-development
     paths:
       - ".github/workflows/deploy-pages.yml"
       - "index.html"
