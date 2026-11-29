@@ -472,6 +472,8 @@ footer {
   <p id="analyticsStatus" class="calibration-help">Match analytics will appear after an AI analysis result is loaded.</p>
   <h3>Player Movement Summary</h3>
   <div id="playerMovementSummary" class="calibration-help">No player movement data yet.</div>
+  <h3>Rally Segments</h3>
+  <div id="rallyAnalysisResults" class="calibration-help">No rally segments yet.</div>
   <h3>Shot Pattern Candidates</h3>
   <div id="shotAnalysisResults" class="calibration-help">No shot pattern data yet.</div>
   <p class="calibration-help">Shot types are heuristic candidates from shuttle trajectory shape. A racket/contact detector is not yet implemented, so some shots will remain unclassified.</p>
@@ -561,6 +563,7 @@ const analyticsPeakSpeed = document.getElementById("analyticsPeakSpeed");
 const analyticsSmashSpeed = document.getElementById("analyticsSmashSpeed");
 const shotAnalysisResults = document.getElementById("shotAnalysisResults");
 const playerMovementSummary = document.getElementById("playerMovementSummary");
+const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const APP_VERSION = "3.0-dev";
 const CLOUD_FEATURES_ENABLED = false; // Re-enable only after V3 code and API are reviewed together.
 let selectedCameraDeviceId = "";
@@ -1800,6 +1803,48 @@ function renderMatchAnalytics(data) {
     }
   }
   const total=Object.values(labels).reduce((sum,value)=>sum+value,0);
+  const rallyGroups=[];
+  if(homography && fps>0 && mapped.length){
+    let current=[];
+    const maxGapFrames=Math.max(1,Math.round(fps*1.1));
+    for(const point of mapped){
+      if(current.length && point.frame-current[current.length-1].frame>maxGapFrames){
+        if(current.length>=4) rallyGroups.push(current);
+        current=[];
+      }
+      current.push(point);
+    }
+    if(current.length>=4) rallyGroups.push(current);
+  }
+  const rallyRows=rallyGroups.slice(0,30).map((group,index)=>{
+    const start=group[0].frame/fps, end=group[group.length-1].frame/fps;
+    let directionChanges=0, lastDirection=null;
+    for(let i=1;i<group.length;i++){
+      const dx=group[i].x-group[i-1].x,dy=group[i].y-group[i-1].y;
+      const magnitude=Math.hypot(dx,dy);
+      if(magnitude<0.08) continue;
+      const angle=Math.atan2(dy,dx);
+      if(lastDirection!==null){
+        let difference=Math.abs(angle-lastDirection);
+        if(difference>Math.PI) difference=2*Math.PI-difference;
+        if(difference>Math.PI*0.42) directionChanges++;
+      }
+      lastDirection=angle;
+    }
+    const closestPlayers={};
+    for(const frame of movementFrames){
+      const time=Number(frame.t);
+      if(!Number.isFinite(time) || time<start-0.4 || time>end+0.4) continue;
+      for(const player of (frame.players || [])){
+        if(!player.court || !player.court.insideCourt) continue;
+        const key=player.id;
+        closestPlayers[key]=(closestPlayers[key]||0)+1;
+      }
+    }
+    const nearby=Object.entries(closestPlayers).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([id,count])=>id+" ("+count+" samples)").join(", ");
+    return "<div style='padding:9px 0;border-bottom:1px solid var(--border)'><strong>Rally "+(index+1)+"</strong> · "+start.toFixed(1)+"s–"+end.toFixed(1)+"s · "+group.length+" visible shuttle points<div style='font-size:12px;color:var(--muted)'>"+directionChanges+" possible direction changes · "+(nearby ? "Players visible: "+nearby : "No player positions aligned")+"</div></div>";
+  }).join("");
+  rallyAnalysisResults.innerHTML=rallyRows || "No rally segments could be separated reliably. Segments require court calibration and at least four visible shuttle points with no long tracking gap.";
   const smashCandidates=events.filter(event=>event.type==="smash");
   const fastestPossibleSmash=smashCandidates.reduce((maximum,event)=>Math.max(maximum,event.speed),0);
   analyticsSmashSpeed.textContent=fastestPossibleSmash ? fastestPossibleSmash+" km/h*" : "—";
@@ -1808,6 +1853,8 @@ function renderMatchAnalytics(data) {
   shotAnalysisResults.innerHTML=total ? rows+"<div style='margin-top:10px'><strong>Sample trajectory events</strong>"+eventRows+"</div>" : "Not enough calibrated shuttle trajectory points to identify shot-pattern candidates.";
   const notes=[];
   if(!calibration.calibrated) notes.push("Court calibration was not included, so court speed, player distance and trajectory classification are unavailable.");
+  if(homography && !rallyGroups.length) notes.push("No rally groups met the minimum continuity threshold; this does not mean the match contained no rallies.");
+  if(rallyGroups.length) notes.push("Rally boundaries are provisional and use gaps in visible shuttle tracking. Direction changes are not confirmed shot/contact counts. Players listed are those detected nearby during the segment, not verified hitters.");
   if(points.length<3) notes.push("Too few visible TrackNet shuttle points were detected.");
   if(homography && peakSpeed>0) notes.push("*Peak shuttle speed is a 2D court-plane estimate from consecutive visible TrackNet points. It is not a radar reading and may be inaccurate during airborne motion, occlusion or tracking jumps.");
   if(total) notes.push("Shot labels are experimental trajectory-pattern candidates, not verified racket strokes. No racket-contact or shuttle-height model is available yet. Possible smash speed is the fastest segment labelled as a smash candidate, not a confirmed smash measurement.");
