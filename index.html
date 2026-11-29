@@ -571,7 +571,8 @@ const APP_VERSION = "3.0-dev";
 const CLOUD_FEATURES_ENABLED = false; // Re-enable only after V3 code and API are reviewed together.
 let selectedCameraDeviceId = "";
 let activeSessionId = localStorage.getItem("badmintonActiveSessionId") || null;
-const CLOUD_API_BASE = "https://badminton-cloud-api-330288568190.asia-southeast1.run.app";
+// Set this to the separately deployed badminton-cloud-api-v3 URL before enabling cloud features.
+const CLOUD_API_BASE = "https://YOUR-V3-CLOUD-RUN-URL";
 let lastUploadFilename = "";
 let uploadInProgress = false;
 let mePlayerId = null;
