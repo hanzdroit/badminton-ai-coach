@@ -1419,14 +1419,8 @@ function startAnnotatedRecording() {
   annotatedCanvas.width = video.videoWidth || canvas.width || 1280;
   annotatedCanvas.height = video.videoHeight || canvas.height || 720;
   annotatedContext = annotatedCanvas.getContext("2d");
-  // Canvas capture supplies the AI overlay video. Clone the camera microphone
-  // track into the composite stream so the annotated recording retains audio.
+  // Canvas capture supplies a video-only AI overlay recording.
   const compositeStream = annotatedCanvas.captureStream(20);
-  const compositeTrack = compositeStream.getVideoTracks()[0];
-  const clonedAudioTracks = (stream?.getAudioTracks?.() || [])
-    .filter(track => track.readyState === "live")
-    .map(track => track.clone());
-  clonedAudioTracks.forEach(track => compositeStream.addTrack(track));
   const annotatedMimeCandidates = [
     "video/webm;codecs=vp8,opus",
     "video/webm;codecs=vp9,opus",
@@ -1456,7 +1450,6 @@ function startAnnotatedRecording() {
       const type = annotatedRecorder.mimeType || "video/webm";
       annotatedVideoBlob = new Blob(annotatedVideoChunks, {type});
       compositeStream.getVideoTracks().forEach(track => track.stop());
-      clonedAudioTracks.forEach(track => track.stop());
       if (annotatedAnimationId) cancelAnimationFrame(annotatedAnimationId);
       saveAnnotatedBtn.disabled = !annotatedVideoBlob.size;
       if (annotatedVideoBlob.size) {
@@ -2009,20 +2002,18 @@ cameraBtn.addEventListener("click", async () => {
       ? { deviceId: { exact: selectedCameraDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
       : { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } };
     try {
+      // V3 intentionally records video only. Do not request microphone access
+      // or include audio tracks in either the original or annotated recording.
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        audio: false,
         video: videoConstraints
       });
-    } catch (audioOrCameraError) {
-      // Keep camera recording available if microphone permission or audio
-      // capture is unavailable; make that limitation visible to the user.
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraints });
-        cameraCapabilityStatus.textContent = "Camera connected without microphone audio. Check microphone permission if you need match audio.";
-      } catch (selectedCameraError) {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } });
-        cameraCapabilityStatus.textContent = "Using the default rear camera. The selected camera could not be opened.";
-      }
+    } catch (selectedCameraError) {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
+      });
+      cameraCapabilityStatus.textContent = "Using the default rear camera. The selected camera could not be opened.";
     }
 
     // Register the metadata listener before attaching the stream so a fast
