@@ -185,9 +185,9 @@ def create_upload(session_id: str = Form(...), filename: str = Form("match.webm"
            "size_bytes":size_bytes,"match_type":match_type,"max_players":max_players,
            "session_id":session_id,"movement_path":movement_name,
            "result_verified":False,"source_deleted":False,
-           "app_version":movement.get("version","unknown") if isinstance(movement,dict) else "unknown",
-           "movement_frame_count":movement.get("frameCount",0) if isinstance(movement,dict) else 0,
-           "court_calibrated":bool((movement.get("courtCalibration") or {}).get("calibrated")) if isinstance(movement,dict) else False,
+           "app_version":"pending",
+           "movement_frame_count":0,
+           "court_calibrated":False,
            "created_at":datetime.now(timezone.utc).isoformat()}
     write_job(job)
     update_session_match(session_id, {"job_id":job_id,"filename":safe_filename,"status":"uploading",
@@ -214,6 +214,9 @@ def complete_upload(job_id: str):
         raise HTTPException(413,"Movement JSON contains too many frames.")
     if movement.get("version") not in (None,"3.0-dev","2.9b"):
         raise HTTPException(400,"Unsupported movement data version.")
+    job["app_version"] = movement.get("version","unknown")
+    job["movement_frame_count"] = int(movement.get("frameCount",len(movement["frames"])) or 0)
+    job["court_calibrated"] = bool((movement.get("courtCalibration") or {}).get("calibrated"))
     input_uri = job.get("input_uri","")
     if not input_uri.startswith(f"gs://{BUCKET_NAME}/"):
         raise HTTPException(500,"Invalid upload destination.")
