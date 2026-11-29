@@ -469,6 +469,8 @@ footer {
     <div class="stat"><strong id="analyticsPeakSpeed">—</strong><span>Peak shuttle speed</span></div>
   </div>
   <p id="analyticsStatus" class="calibration-help">Match analytics will appear after an AI analysis result is loaded.</p>
+  <h3>Player Movement Summary</h3>
+  <div id="playerMovementSummary" class="calibration-help">No player movement data yet.</div>
   <h3>Shot Pattern Candidates</h3>
   <div id="shotAnalysisResults" class="calibration-help">No shot pattern data yet.</div>
   <p class="calibration-help">Shot types are heuristic candidates from shuttle trajectory shape. A racket/contact detector is not yet implemented, so some shots will remain unclassified.</p>
@@ -556,6 +558,7 @@ const analyticsDuration = document.getElementById("analyticsDuration");
 const analyticsShuttlePoints = document.getElementById("analyticsShuttlePoints");
 const analyticsPeakSpeed = document.getElementById("analyticsPeakSpeed");
 const shotAnalysisResults = document.getElementById("shotAnalysisResults");
+const playerMovementSummary = document.getElementById("playerMovementSummary");
 const APP_VERSION = "3.0-dev";
 const CLOUD_FEATURES_ENABLED = false; // Re-enable only after V3 code and API are reviewed together.
 let selectedCameraDeviceId = "";
@@ -1730,6 +1733,27 @@ function renderMatchAnalytics(data) {
   analyticsDuration.textContent=duration>0 ? Math.floor(duration/60)+":"+String(Math.floor(duration%60)).padStart(2,"0") : "—";
   analyticsShuttlePoints.textContent=String(points.length);
   const calibration=movement.courtCalibration || {};
+  const movementFrames=Array.isArray(movement.frames) ? movement.frames : [];
+  const playerStats={};
+  for(const frame of movementFrames){
+    for(const player of (frame.players || [])){
+      const court=player.court;
+      if(!court || !court.insideCourt) continue;
+      if(!playerStats[player.id]) playerStats[player.id]={samples:0,distance:0,last:null,front:0,back:0,left:0,right:0};
+      const stat=playerStats[player.id];
+      stat.samples++;
+      if(court.y < (calibration.courtLengthMetres || COURT_LENGTH_M)/2) stat.front++; else stat.back++;
+      if(court.x < (calibration.courtWidthMetres || COURT_WIDTH_M)/2) stat.left++; else stat.right++;
+      if(stat.last){
+        const gap=Number(frame.t)-stat.last.t;
+        const step=Math.hypot(court.x-stat.last.x,court.y-stat.last.y);
+        if(gap>0 && gap<0.5 && step<2.5) stat.distance+=step;
+      }
+      stat.last={x:court.x,y:court.y,t:Number(frame.t)};
+    }
+  }
+  const movementRows=Object.entries(playerStats).sort((a,b)=>a[0].localeCompare(b[0])).map(([id,stat])=>"<div style='padding:7px 0;border-bottom:1px solid var(--border)'><strong>"+id+"</strong> · "+stat.samples+" court samples · "+stat.distance.toFixed(1)+" m estimated movement<div style='font-size:11px;color:var(--muted)'>Front "+stat.front+" / Back "+stat.back+" · Left "+stat.left+" / Right "+stat.right+" samples</div></div>").join("");
+  playerMovementSummary.innerHTML=movementRows || "No calibrated player-foot positions were stored. Complete court calibration before recording to generate player coverage and distance summaries.";
   const width=Number(shuttle.video_width || 0), height=Number(shuttle.video_height || 0);
   const courtWidth=Number(calibration.courtWidthMetres || COURT_WIDTH_M);
   const courtLength=Number(calibration.courtLengthMetres || COURT_LENGTH_M);
@@ -1778,7 +1802,7 @@ function renderMatchAnalytics(data) {
   const eventRows=events.slice(0,12).map(event=>"<div style='display:flex;justify-content:space-between;padding:4px 0;font-size:12px'><span>"+event.type+" · frame "+event.frame+"</span><strong>"+event.speed+" km/h*</strong></div>").join("");
   shotAnalysisResults.innerHTML=total ? rows+"<div style='margin-top:10px'><strong>Sample trajectory events</strong>"+eventRows+"</div>" : "Not enough calibrated shuttle trajectory points to identify shot-pattern candidates.";
   const notes=[];
-  if(!calibration.calibrated) notes.push("Court calibration was not included, so court speed and trajectory classification are unavailable.");
+  if(!calibration.calibrated) notes.push("Court calibration was not included, so court speed, player distance and trajectory classification are unavailable.");
   if(points.length<3) notes.push("Too few visible TrackNet shuttle points were detected.");
   if(homography && peakSpeed>0) notes.push("*Peak shuttle speed is a 2D court-plane estimate from consecutive visible TrackNet points. It is not a radar reading and may be inaccurate during airborne motion, occlusion or tracking jumps.");
   if(total) notes.push("Shot labels are experimental trajectory-pattern candidates, not verified racket strokes. No racket-contact or shuttle-height model is available yet.");
