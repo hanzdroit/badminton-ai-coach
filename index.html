@@ -256,7 +256,7 @@ footer {
 <header>
   <h1>🏸 Badminton AI Coach</h1>
   <p>Live Player Detection & Skeleton Tracking</p>
-  <p>V2.9b · Upload existing video · Live record · Download or analyse · Match history</p>
+  <p>V3 Development · Four-player tracking · Camera controls · Audio capture · Match analysis foundation</p>
 </header>
 
 <main>
@@ -300,7 +300,7 @@ footer {
     <div class="placeholder" id="placeholder">
       <div style="font-size:40px">📷</div>
       Camera not activated
-      <p>Open the camera to activate player detection, then use the same button to record.</p>
+      <p>Mount the phone behind the baseline, centred and elevated where possible. Open the camera to activate player detection, then use the same button to record.</p>
     </div>
 
     <video id="camera" autoplay muted playsinline></video>
@@ -326,6 +326,18 @@ footer {
     <span class="dot"></span> RECORDING MOVEMENT DATA
   </div>
 
+  <div class="camera-controls">
+    <label for="cameraDeviceSelect">Camera lens / device</label>
+    <select id="cameraDeviceSelect" disabled>
+      <option value="">Automatic rear camera</option>
+    </select>
+    <p class="calibration-help">If your phone exposes its ultrawide lens separately, select it here. Browser support varies by phone. A true 0.6x view is a physical lens choice, not a digital zoom value.</p>
+    <label for="cameraZoomSelect">Camera zoom</label>
+    <select id="cameraZoomSelect" disabled>
+      <option value="">Native camera zoom unavailable</option>
+    </select>
+    <p class="calibration-help" id="cameraCapabilityStatus">Camera capabilities will appear after activation. A true 0.6x view requires the physical ultrawide lens; digital zoom cannot create it.</p>
+  </div>
   <button id="cameraBtn">Open Camera</button>
   <button id="stopCameraBtn" class="secondary" disabled>
     Stop Camera
@@ -470,7 +482,7 @@ footer {
 </main>
 
 <footer>
-  Badminton AI Coach V2.9b · Upload and live recording workflow
+  Badminton AI Coach V3 Development · Local code testing before cloud deployment
 </footer>
 
 <script type="module">
@@ -501,7 +513,11 @@ const shuttleStatus = document.getElementById("shuttleStatus");
 
 const cameraStatus = document.getElementById("cameraStatus");
 const recordStatus = document.getElementById("recordStatus");
-const APP_VERSION = "2.9b";
+const cameraDeviceSelect = document.getElementById("cameraDeviceSelect");
+const cameraZoomSelect = document.getElementById("cameraZoomSelect");
+const cameraCapabilityStatus = document.getElementById("cameraCapabilityStatus");
+const APP_VERSION = "3.0-dev";
+let selectedCameraDeviceId = "";
 let activeSessionId = localStorage.getItem("badmintonActiveSessionId") || null;
 const CLOUD_API_BASE = "https://badminton-cloud-api-330288568190.asia-southeast1.run.app";
 let lastUploadFilename = "";
@@ -977,14 +993,14 @@ async function loadAI() {
     {
       baseOptions: {
         modelAssetPath:
-          "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+          "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task",
         delegate: "CPU"
       },
       runningMode: "VIDEO",
       numPoses: 4,
-      minPoseDetectionConfidence: 0.5,
-      minPosePresenceConfidence: 0.5,
-      minTrackingConfidence: 0.5
+      minPoseDetectionConfidence: 0.4,
+      minPosePresenceConfidence: 0.4,
+      minTrackingConfidence: 0.4
     }
   );
 
@@ -1323,12 +1339,17 @@ function startAnnotatedRecording() {
   annotatedCanvas.width = video.videoWidth || canvas.width || 1280;
   annotatedCanvas.height = video.videoHeight || canvas.height || 720;
   annotatedContext = annotatedCanvas.getContext("2d");
-  // This stream has no audio track, so use a video-only codec.
+  // Canvas capture supplies the AI overlay video. Clone the camera microphone
+  // track into the composite stream so the annotated recording retains audio.
   const compositeStream = annotatedCanvas.captureStream(20);
   const compositeTrack = compositeStream.getVideoTracks()[0];
+  const clonedAudioTracks = (stream?.getAudioTracks?.() || [])
+    .filter(track => track.readyState === "live")
+    .map(track => track.clone());
+  clonedAudioTracks.forEach(track => compositeStream.addTrack(track));
   const annotatedMimeCandidates = [
-    "video/webm;codecs=vp8",
-    "video/webm;codecs=vp9",
+    "video/webm;codecs=vp8,opus",
+    "video/webm;codecs=vp9,opus",
     "video/webm",
     "video/mp4"
   ];
@@ -1354,7 +1375,8 @@ function startAnnotatedRecording() {
     annotatedRecorder.onstop = () => {
       const type = annotatedRecorder.mimeType || "video/webm";
       annotatedVideoBlob = new Blob(annotatedVideoChunks, {type});
-      compositeStream.getTracks().forEach(track => track.stop());
+      compositeStream.getVideoTracks().forEach(track => track.stop());
+      clonedAudioTracks.forEach(track => track.stop());
       if (annotatedAnimationId) cancelAnimationFrame(annotatedAnimationId);
       saveAnnotatedBtn.disabled = !annotatedVideoBlob.size;
       if (annotatedVideoBlob.size) {
@@ -1615,6 +1637,81 @@ function buildMovementOutput() {
 checkCloudConnection();
 refreshMatchHistory();
 
+async function refreshCameraCapabilities() {
+  const currentTrack = stream?.getVideoTracks?.()[0];
+  if (!currentTrack) return;
+  const settings = currentTrack.getSettings ? currentTrack.getSettings() : {};
+  const capabilities = currentTrack.getCapabilities ? currentTrack.getCapabilities() : {};
+  const currentDeviceId = settings.deviceId || selectedCameraDeviceId;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cameras = devices.filter(device => device.kind === "videoinput");
+    cameraDeviceSelect.innerHTML = "";
+    cameras.forEach((device, index) => {
+      const option = document.createElement("option");
+      option.value = device.deviceId;
+      option.textContent = device.label || "Camera " + (index + 1);
+      cameraDeviceSelect.appendChild(option);
+    });
+    if (currentDeviceId) cameraDeviceSelect.value = currentDeviceId;
+    cameraDeviceSelect.disabled = cameras.length < 2;
+  } catch (error) {
+    cameraDeviceSelect.disabled = true;
+  }
+
+  cameraZoomSelect.innerHTML = "";
+  const zoom = capabilities.zoom;
+  if (zoom && Number.isFinite(zoom.min) && Number.isFinite(zoom.max)) {
+    const values = [...new Set([zoom.min, 0.6, 1, 1.5, 2, zoom.max]
+      .filter(value => value >= zoom.min && value <= zoom.max)
+      .map(value => Number(value.toFixed(2))))].sort((a,b) => a-b);
+    values.forEach(value => {
+      const option = document.createElement("option");
+      option.value = String(value);
+      option.textContent = value.toFixed(1) + "x";
+      cameraZoomSelect.appendChild(option);
+    });
+    const currentZoom = settings.zoom ?? 1;
+    cameraZoomSelect.value = String(values.reduce((best,value) =>
+      Math.abs(value-currentZoom) < Math.abs(best-currentZoom) ? value : best, values[0]));
+    cameraZoomSelect.disabled = values.length < 2;
+    cameraCapabilityStatus.textContent = zoom.min <= 0.6
+      ? "This camera exposes a zoom range that includes 0.6x. Select 0.6x to test the available wide view."
+      : "Native zoom range: " + zoom.min.toFixed(1) + "x–" + zoom.max.toFixed(1) + "x. For a true 0.6x view, select a separately exposed ultrawide camera above if available.";
+  } else {
+    cameraZoomSelect.disabled = true;
+    cameraZoomSelect.innerHTML = "<option value=\"\">Native camera zoom unavailable</option>";
+    cameraCapabilityStatus.textContent = camerasCountText(cameraDeviceSelect.options.length) + " Digital zoom controls are not exposed by this browser. Check the camera lens selector for a separate ultrawide lens.";
+  }
+}
+
+function camerasCountText(count) {
+  return count > 1 ? count + " camera devices are available." : "Only one camera device is exposed to the browser.";
+}
+
+cameraDeviceSelect.addEventListener("change", () => {
+  selectedCameraDeviceId = cameraDeviceSelect.value;
+  if (!selectedCameraDeviceId || !cameraRunning || isRecording) {
+    cameraCapabilityStatus.textContent = isRecording
+      ? "Stop the current recording before switching camera lenses."
+      : "Selected camera will be used the next time the camera opens.";
+    return;
+  }
+  stopCameraBtn.click();
+  cameraBtn.click();
+});
+
+cameraZoomSelect.addEventListener("change", async () => {
+  const track = stream?.getVideoTracks?.()[0];
+  if (!track || !cameraZoomSelect.value) return;
+  try {
+    await track.applyConstraints({ advanced: [{ zoom: Number(cameraZoomSelect.value) }] });
+    cameraCapabilityStatus.textContent = "Camera zoom set to " + Number(cameraZoomSelect.value).toFixed(1) + "x.";
+  } catch (error) {
+    cameraCapabilityStatus.textContent = "This camera/browser rejected that zoom setting: " + error.message;
+  }
+});
+
 // Camera activation
 cameraBtn.addEventListener("click", async () => {
 
@@ -1632,22 +1729,26 @@ cameraBtn.addEventListener("click", async () => {
       throw new Error("Camera requires HTTPS or localhost.");
     }
 
-    // Prefer the rear camera, but fall back to any available camera if the
-    // device/browser cannot satisfy the preferred facing mode.
+    // Prefer the selected physical camera when the browser exposes it.
+    // Otherwise request the rear camera and include microphone audio.
+    const videoConstraints = selectedCameraDeviceId
+      ? { deviceId: { exact: selectedCameraDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+      : { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } };
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          facingMode: { ideal: "environment" },
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
-        }
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        video: videoConstraints
       });
-    } catch (preferredCameraError) {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: true
-      });
+    } catch (audioOrCameraError) {
+      // Keep camera recording available if microphone permission or audio
+      // capture is unavailable; make that limitation visible to the user.
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraints });
+        cameraCapabilityStatus.textContent = "Camera connected without microphone audio. Check microphone permission if you need match audio.";
+      } catch (selectedCameraError) {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+        cameraCapabilityStatus.textContent = "Using the default rear camera. The selected camera could not be opened.";
+      }
     }
 
     // Register the metadata listener before attaching the stream so a fast
@@ -1671,6 +1772,7 @@ cameraBtn.addEventListener("click", async () => {
     canvas.width = video.videoWidth || 1280;
     canvas.height = video.videoHeight || 720;
     video.style.display = "block";
+    await refreshCameraCapabilities();
     placeholder.style.display = "none";
 
     // Camera preview must remain available even if the optional AI model
