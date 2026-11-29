@@ -1419,8 +1419,14 @@ function startAnnotatedRecording() {
   annotatedCanvas.width = video.videoWidth || canvas.width || 1280;
   annotatedCanvas.height = video.videoHeight || canvas.height || 720;
   annotatedContext = annotatedCanvas.getContext("2d");
-  // Canvas capture supplies a video-only AI overlay recording.
+  // Canvas capture supplies the AI overlay video. Clone microphone audio
+  // into this composite stream so the annotated recording retains match sound.
   const compositeStream = annotatedCanvas.captureStream(20);
+  const compositeTrack = compositeStream.getVideoTracks()[0];
+  const clonedAudioTracks = (stream?.getAudioTracks?.() || [])
+    .filter(track => track.readyState === "live")
+    .map(track => track.clone());
+  clonedAudioTracks.forEach(track => compositeStream.addTrack(track));
   const annotatedMimeCandidates = [
     "video/webm;codecs=vp8,opus",
     "video/webm;codecs=vp9,opus",
@@ -1449,7 +1455,8 @@ function startAnnotatedRecording() {
     annotatedRecorder.onstop = () => {
       const type = annotatedRecorder.mimeType || "video/webm";
       annotatedVideoBlob = new Blob(annotatedVideoChunks, {type});
-      compositeStream.getVideoTracks().forEach(track => track.stop());
+      compositeStream.getTracks().forEach(track => track.stop());
+      clonedAudioTracks.forEach(track => track.stop());
       if (annotatedAnimationId) cancelAnimationFrame(annotatedAnimationId);
       saveAnnotatedBtn.disabled = !annotatedVideoBlob.size;
       if (annotatedVideoBlob.size) {
@@ -1979,6 +1986,65 @@ cameraZoomSelect.addEventListener("change", async () => {
   }
 });
 
+let pinchStartDistance = 0;
+let pinchStartZoom = 1;
+let pinchLastApplied = 1;
+
+function getSupportedZoomRange() {
+  const track = stream?.getVideoTracks?.()[0];
+  const range = track?.getCapabilities?.().zoom;
+  return range && Number.isFinite(range.min) && Number.isFinite(range.max) ? range : null;
+}
+
+async function applyBrowserZoom(value) {
+  const track = stream?.getVideoTracks?.()[0];
+  const range = getSupportedZoomRange();
+  if (!track || !range) {
+    cameraCapabilityStatus.textContent = "Pinch zoom is not exposed by this phone/browser. Use the phone's browser camera zoom controls if available, or select another camera lens.";
+    return;
+  }
+  const next = Math.max(range.min, Math.min(range.max, value));
+  try {
+    await track.applyConstraints({ advanced: [{ zoom: next }] });
+    pinchLastApplied = next;
+    cameraZoomSelect.value = String([...cameraZoomSelect.options]
+      .map(option => Number(option.value))
+      .filter(Number.isFinite)
+      .reduce((best, candidate) => Math.abs(candidate-next) < Math.abs(best-next) ? candidate : best, range.min));
+    cameraCapabilityStatus.textContent = "Browser camera zoom: " + next.toFixed(1) + "x. This is separate from the phone Camera app's zoom.";
+  } catch (error) {
+    cameraCapabilityStatus.textContent = "This phone/browser rejected pinch zoom: " + error.message;
+  }
+}
+
+const cameraWrap = document.querySelector(".camera-wrap");
+cameraWrap?.addEventListener("touchstart", event => {
+  if (event.touches.length !== 2) return;
+  const dx = event.touches[0].clientX - event.touches[1].clientX;
+  const dy = event.touches[0].clientY - event.touches[1].clientY;
+  pinchStartDistance = Math.hypot(dx, dy);
+  const settings = stream?.getVideoTracks?.()[0]?.getSettings?.() || {};
+  pinchStartZoom = settings.zoom ?? pinchLastApplied ?? 1;
+}, { passive: true });
+
+cameraWrap?.addEventListener("touchmove", event => {
+  if (event.touches.length !== 2 || !pinchStartDistance) return;
+  const dx = event.touches[0].clientX - event.touches[1].clientX;
+  const dy = event.touches[0].clientY - event.touches[1].clientY;
+  const distance = Math.hypot(dx, dy);
+  const range = getSupportedZoomRange();
+  if (!range) return;
+  const factor = distance / pinchStartDistance;
+  const requested = pinchStartZoom * factor;
+  if (Math.abs(requested - pinchLastApplied) < 0.12) return;
+  pinchLastApplied = requested;
+  applyBrowserZoom(requested);
+}, { passive: true });
+
+["touchend", "touchcancel"].forEach(type => cameraWrap?.addEventListener(type, () => {
+  pinchStartDistance = 0;
+}, { passive: true }));
+
 // Camera activation
 cameraBtn.addEventListener("click", async () => {
 
@@ -2002,18 +2068,23 @@ cameraBtn.addEventListener("click", async () => {
       ? { deviceId: { exact: selectedCameraDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
       : { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } };
     try {
-      // V3 intentionally records video only. Do not request microphone access
-      // or include audio tracks in either the original or annotated recording.
+      // Request microphone audio for the original recording. If microphone
+      // permission/device access fails, keep camera-only recording available.
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
         video: videoConstraints
       });
-    } catch (selectedCameraError) {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
-      });
-      cameraCapabilityStatus.textContent = "Using the default rear camera. The selected camera could not be opened.";
+    } catch (audioOrCameraError) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraints });
+        cameraCapabilityStatus.textContent = "Camera connected without microphone audio. Check microphone permission if you want match sound.";
+      } catch (selectedCameraError) {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        });
+        cameraCapabilityStatus.textContent = "Using the default rear camera. The selected camera could not be opened.";
+      }
     }
 
     // Register the metadata listener before attaching the stream so a fast
