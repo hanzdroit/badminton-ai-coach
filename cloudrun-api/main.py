@@ -14,7 +14,7 @@ REGION = os.getenv("GCP_REGION", "asia-southeast1")
 JOB_NAME = os.getenv("TRACKNET_JOB_NAME", "badminton-tracknet-worker")
 BUCKET_NAME = os.environ["GCS_BUCKET"]
 UPLOAD_LIMIT_MB = int(os.getenv("UPLOAD_LIMIT_MB", "500"))
-API_VERSION = "2.9b-ai-overlay-mp4"
+API_VERSION = "3.0-dev-match-analytics"
 
 app = FastAPI(title="Badminton AI Coach Cloud API", version=API_VERSION)
 # GitHub Pages is the production frontend. Always allow its origin even when
@@ -65,7 +65,8 @@ def root():
 def health():
     return {"status":"ok","version":API_VERSION,"api_ready":True,"upload_ready":True,
             "tracknet_ready":True,"inpaintnet_ready":True,"upload_limit_mb":UPLOAD_LIMIT_MB,"upload_mode":"direct_gcs_resumable",
-            "message":"Cloud Run API is connected to Cloud Storage and the TrackNet Cloud Run Job."}
+            "features":{"resumable_uploads":True,"tracknet_shuttle_tracking":True,"movement_pose_data":True,"court_calibration_metadata":True,"post_match_analytics_payload":True,"audio_passthrough":True},
+            "message":"V3 development API. Cloud deployment remains disabled until code review and end-to-end testing."}
 
 @app.post("/api/v1/test-uploads")
 def create_test_upload(filename: str = Form("test-video.mp4"),
@@ -184,6 +185,9 @@ def create_upload(session_id: str = Form(...), filename: str = Form("match.webm"
            "size_bytes":size_bytes,"match_type":match_type,"max_players":max_players,
            "session_id":session_id,"movement_path":movement_name,
            "result_verified":False,"source_deleted":False,
+           "app_version":movement.get("version","unknown") if isinstance(movement,dict) else "unknown",
+           "movement_frame_count":movement.get("frameCount",0) if isinstance(movement,dict) else 0,
+           "court_calibrated":bool((movement.get("courtCalibration") or {}).get("calibrated")) if isinstance(movement,dict) else False,
            "created_at":datetime.now(timezone.utc).isoformat()}
     write_job(job)
     update_session_match(session_id, {"job_id":job_id,"filename":safe_filename,"status":"uploading",
@@ -206,6 +210,10 @@ def complete_upload(job_id: str):
         raise HTTPException(400,f"Movement JSON upload is invalid: {exc}")
     if not isinstance(movement,dict) or not isinstance(movement.get("frames"),list):
         raise HTTPException(400,"Movement JSON must contain a frames array.")
+    if len(movement.get("frames",[])) > 1000000:
+        raise HTTPException(413,"Movement JSON contains too many frames.")
+    if movement.get("version") not in (None,"3.0-dev","2.9b"):
+        raise HTTPException(400,"Unsupported movement data version.")
     input_uri = job.get("input_uri","")
     if not input_uri.startswith(f"gs://{BUCKET_NAME}/"):
         raise HTTPException(500,"Invalid upload destination.")
