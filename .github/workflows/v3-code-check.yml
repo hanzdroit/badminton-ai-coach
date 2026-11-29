@@ -1,0 +1,37 @@
+name: V3 Code Checks
+
+on:
+  push:
+    branches: [v3-development]
+  pull_request:
+    branches: [v3-development]
+
+jobs:
+  syntax-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check Python syntax
+        run: python -m py_compile cloudrun-api/main.py tracknet-worker/worker.py tracknet-worker/patch_cpu.py
+      - name: Extract and check frontend module syntax
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          source = Path("index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r'<script type="module">([\s\S]*?)</script>', source)
+          if len(scripts) != 1:
+              raise SystemExit(f"Expected exactly one inline module script, found {len(scripts)}")
+          Path("/tmp/frontend-v3-check.mjs").write_text(scripts[0], encoding="utf-8")
+          PY
+          node --check /tmp/frontend-v3-check.mjs
+      - name: Verify V3 cloud safety guard
+        run: |
+          grep -q 'const CLOUD_FEATURES_ENABLED = false' index.html
+          grep -q 'v3-development' .github/workflows/v3-code-check.yml
