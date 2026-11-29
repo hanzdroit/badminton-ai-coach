@@ -456,6 +456,20 @@ footer {
   </p>
 </section>
 
+<section class="panel" id="heatmapPanel">
+  <h2>Player Movement Heatmap</h2>
+  <p class="calibration-help">Generate a separate court-position heatmap for each detected player. Court calibration is required for metre-based mapping.</p>
+  <label for="heatmapPlayerSelect">Player</label>
+  <select id="heatmapPlayerSelect">
+    <option value="all">All detected players</option>
+    <option value="P1">P1</option><option value="P2">P2</option>
+    <option value="P3">P3</option><option value="P4">P4</option>
+  </select>
+  <button id="generateHeatmapBtn" type="button" class="secondary">Generate Heatmap from Recording</button>
+  <canvas id="heatmapCanvas" width="610" height="1340" style="display:block;width:min(100%,320px);height:auto;margin:14px auto;background:#176b45;border-radius:10px;border:1px solid var(--border)"></canvas>
+  <p id="heatmapStatus" class="calibration-help">Record a match with court calibration, then generate the heatmap.</p>
+</section>
+
 <section class="panel">
   <h2>Detection Information</h2>
 
@@ -516,6 +530,9 @@ const recordStatus = document.getElementById("recordStatus");
 const cameraDeviceSelect = document.getElementById("cameraDeviceSelect");
 const cameraZoomSelect = document.getElementById("cameraZoomSelect");
 const cameraCapabilityStatus = document.getElementById("cameraCapabilityStatus");
+const heatmapPlayerSelect = document.getElementById("heatmapPlayerSelect");
+const heatmapCanvas = document.getElementById("heatmapCanvas");
+const heatmapStatus = document.getElementById("heatmapStatus");
 const APP_VERSION = "3.0-dev";
 let selectedCameraDeviceId = "";
 let activeSessionId = localStorage.getItem("badmintonActiveSessionId") || null;
@@ -2187,9 +2204,10 @@ function detectLoop() {
 
       updateStats();
 
+      const matchIsDoubles = document.getElementById("matchType").value === "doubles";
       status(
-        players.length +
-        " player(s) detected · Skeleton + foot tracking active" +
+        players.length + (matchIsDoubles ? "/4 doubles players" : "/2 singles players") +
+        " detected · " + poses.length + " pose result(s) · Skeleton + foot tracking active" +
         (activeServerId ? " · P" + activeServerId + " serving" : "")
       );
 
@@ -2410,6 +2428,49 @@ stopCameraBtn.addEventListener("click", () => {
 
 });
 
+function drawPlayerHeatmap() {
+  const selectedPlayer = heatmapPlayerSelect.value;
+  const points = [];
+  for (const frame of recordedFrames) {
+    for (const player of (frame.players || [])) {
+      if (selectedPlayer !== "all" && player.id !== selectedPlayer) continue;
+      if (player.court && player.court.insideCourt && Number.isFinite(player.court.x) && Number.isFinite(player.court.y)) points.push(player.court);
+    }
+  }
+  if (!points.length) {
+    heatmapStatus.textContent = "No calibrated player positions found. Keep the camera fixed, complete the four-corner court calibration, and record again.";
+    return;
+  }
+  const hctx = heatmapCanvas.getContext("2d");
+  const w = heatmapCanvas.width, h = heatmapCanvas.height;
+  hctx.clearRect(0,0,w,h);
+  hctx.fillStyle = "#176b45"; hctx.fillRect(0,0,w,h);
+  const sx = w / COURT_WIDTH_M, sy = h / COURT_LENGTH_M;
+  hctx.strokeStyle = "rgba(255,255,255,.9)"; hctx.lineWidth = 3;
+  hctx.strokeRect(2,2,w-4,h-4);
+  hctx.beginPath();
+  hctx.moveTo(0,h/2); hctx.lineTo(w,h/2);
+  hctx.moveTo(0,h*0.21); hctx.lineTo(w,h*0.21);
+  hctx.moveTo(0,h*0.79); hctx.lineTo(w,h*0.79);
+  hctx.moveTo(w*0.08,0); hctx.lineTo(w*0.08,h);
+  hctx.moveTo(w*0.92,0); hctx.lineTo(w*0.92,h);
+  hctx.moveTo(w/2,0); hctx.lineTo(w/2,h);
+  hctx.stroke();
+  const radius = Math.max(34, w*0.12);
+  for (const point of points) {
+    const x = point.x*sx, y = point.y*sy;
+    const gradient = hctx.createRadialGradient(x,y,2,x,y,radius);
+    gradient.addColorStop(0,"rgba(255,45,45,.42)");
+    gradient.addColorStop(0.45,"rgba(255,190,40,.26)");
+    gradient.addColorStop(1,"rgba(255,220,80,0)");
+    hctx.fillStyle = gradient; hctx.beginPath(); hctx.arc(x,y,radius,0,Math.PI*2); hctx.fill();
+  }
+  heatmapStatus.textContent = points.length + " calibrated position samples plotted for " + (selectedPlayer === "all" ? "all players" : selectedPlayer) + ". This is a position-density heatmap, not a shot or effort measurement.";
+}
+
+document.getElementById("generateHeatmapBtn").addEventListener("click", drawPlayerHeatmap);
+heatmapPlayerSelect.addEventListener("change", () => { if (recordedFrames.length) drawPlayerHeatmap(); });
+
 // Initial controls and experimental shuttle detector state.
 updateCalibrationUI();
 shuttleState.textContent = shuttleEnabled.checked ? "ON" : "OFF";
@@ -2423,6 +2484,14 @@ serverSelect.addEventListener("change", () => {
       ? "P" + activeServerId + " marked as current server."
       : "Server highlight cleared.");
   }
+});
+
+// Match format controls the expected player capacity.
+document.getElementById("matchType").addEventListener("change", () => {
+  const maximum = document.getElementById("matchType").value === "doubles" ? 4 : 2;
+  document.getElementById("maxPlayers").value = String(maximum);
+  tracks = tracks.filter(track => track.id <= maximum);
+  updateStats();
 });
 
 // Update player capacity
