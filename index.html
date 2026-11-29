@@ -474,6 +474,8 @@ footer {
   <div id="playerMovementSummary" class="calibration-help">No player movement data yet.</div>
   <h3>Rally Segments</h3>
   <div id="rallyAnalysisResults" class="calibration-help">No rally segments yet.</div>
+  <h3>Coaching Insights</h3>
+  <div id="coachingInsights" class="calibration-help">Coaching insights will appear when enough reliable movement data is available.</div>
   <h3>Shot Pattern Candidates</h3>
   <div id="shotAnalysisResults" class="calibration-help">No shot pattern data yet.</div>
   <p class="calibration-help">Shot types are heuristic candidates from shuttle trajectory shape. A racket/contact detector is not yet implemented, so some shots will remain unclassified.</p>
@@ -564,6 +566,7 @@ const analyticsSmashSpeed = document.getElementById("analyticsSmashSpeed");
 const shotAnalysisResults = document.getElementById("shotAnalysisResults");
 const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
+const coachingInsights = document.getElementById("coachingInsights");
 const APP_VERSION = "3.0-dev";
 const CLOUD_FEATURES_ENABLED = false; // Re-enable only after V3 code and API are reviewed together.
 let selectedCameraDeviceId = "";
@@ -1758,6 +1761,23 @@ function renderMatchAnalytics(data) {
     }
   }
   const movementRows=Object.entries(playerStats).sort((a,b)=>a[0].localeCompare(b[0])).map(([id,stat])=>"<div style='padding:7px 0;border-bottom:1px solid var(--border)'><strong>"+id+"</strong> · "+stat.samples+" court samples · "+stat.distance.toFixed(1)+" m estimated movement<div style='font-size:11px;color:var(--muted)'>Front "+stat.front+" / Back "+stat.back+" · Left "+stat.left+" / Right "+stat.right+" samples</div></div>").join("");
+  const insightItems=[];
+  for(const [id,stat] of Object.entries(playerStats).sort((a,b)=>a[0].localeCompare(b[0]))){
+    if(stat.samples<30) continue;
+    const frontShare=stat.front/stat.samples, leftShare=stat.left/stat.samples;
+    const dominantHalf=Math.max(frontShare,1-frontShare);
+    const dominantSide=Math.max(leftShare,1-leftShare);
+    if(dominantHalf>=0.72) insightItems.push("<li><strong>"+id+": court-depth distribution is concentrated.</strong> "+Math.round(dominantHalf*100)+"% of sampled positions were in one half. Review whether the player is recovering to a balanced base after moving forward or backward.</li>");
+    if(dominantSide>=0.78) insightItems.push("<li><strong>"+id+": lateral coverage is uneven in this recording.</strong> "+Math.round(dominantSide*100)+"% of samples were on one side. Review footwork and recovery positioning, while checking whether the camera view or match tactics explain the pattern.</li>");
+  }
+  if(rallyGroups.length){
+    const rallyDurations=rallyGroups.map(group=>(group[group.length-1].frame-group[0].frame)/fps).filter(value=>value>0);
+    const averageRally=rallyDurations.reduce((sum,value)=>sum+value,0)/rallyDurations.length;
+    const longestRally=Math.max(...rallyDurations);
+    insightItems.push("<li><strong>Rally tempo:</strong> "+rallyGroups.length+" provisional rally segments, averaging "+averageRally.toFixed(1)+" seconds; longest detected segment "+longestRally.toFixed(1)+" seconds. Use these as review bookmarks, not official rally counts.</li>");
+  }
+  if(!insightItems.length) insightItems.push("<li>Not enough calibrated movement or continuous shuttle data for meaningful coaching observations yet. Record with a fixed camera, complete four-corner court calibration, and aim to keep all players and the shuttle visible.</li>");
+  coachingInsights.innerHTML="<ul style='padding-left:18px;margin:6px 0'>"+insightItems.join("")+"</ul><p style='font-size:11px;color:var(--muted)'>These are data-driven review prompts, not automatic diagnoses of technique or tactics. Confirm each observation by watching the rally footage.</p>";
   playerMovementSummary.innerHTML=movementRows || "No calibrated player-foot positions were stored. Complete court calibration before recording to generate player coverage and distance summaries.";
   const width=Number(shuttle.video_width || 0), height=Number(shuttle.video_height || 0);
   const courtWidth=Number(calibration.courtWidthMetres || COURT_WIDTH_M);
