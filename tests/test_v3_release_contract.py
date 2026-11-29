@@ -25,7 +25,7 @@ class V3ReleaseContractTests(unittest.TestCase):
         self.assertNotIn("badminton-cloud-api-330288568190", self.frontend)
 
     def test_movement_upload_contract_matches_api(self):
-        self.assertIn('"frames":', self.frontend)
+        self.assertIn('frames: recordedFrames', self.frontend)
         self.assertIn('movement.get("frames")', self.api)
         self.assertIn('"movement_upload_url"', self.api)
 
