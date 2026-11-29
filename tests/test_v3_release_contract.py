@@ -1,0 +1,56 @@
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class V3ReleaseContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.frontend = (ROOT / "index.html").read_text(encoding="utf-8")
+        cls.api = (ROOT / "cloudrun-api" / "main.py").read_text(encoding="utf-8")
+        cls.worker = (ROOT / "tracknet-worker" / "worker.py").read_text(encoding="utf-8")
+        cls.api_build = (ROOT / "cloudbuild-api-v3.yaml").read_text(encoding="utf-8")
+        cls.worker_build = (ROOT / "cloudbuild-tracknet-v3.yaml").read_text(encoding="utf-8")
+        cls.runbook = (ROOT / "V3_RELEASE_RUNBOOK.md").read_text(encoding="utf-8")
+
+    def test_cloud_calls_remain_disabled(self):
+        self.assertRegex(self.frontend, r"const CLOUD_FEATURES_ENABLED = false\s*;")
+
+    def test_v3_frontend_cannot_fall_back_to_v2_api(self):
+        match = re.search(r'const CLOUD_API_BASE = "([^"]+)"', self.frontend)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.group(1), "https://YOUR-V3-CLOUD-RUN-URL")
+        self.assertNotIn("badminton-cloud-api-330288568190", self.frontend)
+
+    def test_movement_upload_contract_matches_api(self):
+        self.assertIn('"frames":', self.frontend)
+        self.assertIn('movement.get("frames")', self.api)
+        self.assertIn('"movement_upload_url"', self.api)
+
+    def test_worker_output_matches_api_result_lookup(self):
+        self.assertIn('f"{output_uri}/{Path(input_name).stem}"', self.worker)
+        self.assertIn('f"results/{job_id}/{job_id}_trajectory.json"', self.api)
+        self.assertIn('"points": points', self.worker)
+
+    def test_source_deletion_is_after_result_verification(self):
+        result_route = self.api.split('def job_result(job_id: str):', 1)[1]
+        self.assertLess(result_route.index('job["result_verified"] = True'),
+                        result_route.index('source_blob.delete()'))
+        self.assertIn('"DELETE_SOURCE_AFTER_SUCCESS","value":"false"', self.api)
+
+    def test_cloud_builds_use_isolated_v3_images(self):
+        self.assertIn("_IMAGE: badminton-cloud-api-v3", self.api_build)
+        self.assertIn("_IMAGE: tracknet-worker-v3", self.worker_build)
+        self.assertNotIn("badminton-cloud-api:", self.api_build)
+        self.assertNotIn("tracknet-worker:", self.worker_build)
+
+    def test_release_runbook_requires_separate_v3_services(self):
+        self.assertIn("badminton-cloud-api-v3", self.runbook)
+        self.assertIn("badminton-tracknet-worker-v3", self.runbook)
+        self.assertIn("Do not point it at the existing V2.9b service", self.runbook)
+
+
+if __name__ == "__main__":
+    unittest.main()
