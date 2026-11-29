@@ -92,7 +92,7 @@ def main() -> int:
     success = False
 
     try:
-        print("Worker V2.9b: downloading source video and model checkpoints", flush=True)
+        print("Worker V3-dev: downloading source video and model checkpoints", flush=True)
         log_memory("before_download")
         download_gcs(client, input_uri, local_video)
         if not convert_only:
@@ -111,7 +111,7 @@ def main() -> int:
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
             "-movflags", "+faststart", str(analysis_video),
         ]
-        print("Worker V2.9: normalizing source video with ffmpeg", flush=True)
+        print("Worker V3-dev: normalizing source video with ffmpeg", flush=True)
         converted = subprocess.run(transcode, capture_output=True, text=True)
         if converted.returncode != 0 or not analysis_video.exists() or analysis_video.stat().st_size == 0:
             detail = (converted.stderr or "ffmpeg produced no output")[-2000:]
@@ -122,7 +122,7 @@ def main() -> int:
         # This survives a later TrackNet failure and is separate from the raw upload.
         share_uri = share_output_uri or f"gs://{input_bucket_name}/shares/{Path(input_object_name).stem}.mp4"
         upload_file(client, analysis_video, share_uri)
-        print(json.dumps({"worker_version":"2.9b","stage":"share_mp4_ready","share_uri":share_uri,
+        print(json.dumps({"worker_version":"3.0-dev","stage":"share_mp4_ready","share_uri":share_uri,
                           "size_bytes":analysis_video.stat().st_size,"convert_only":convert_only}), flush=True)
 
         if convert_only:
@@ -149,7 +149,7 @@ def main() -> int:
         import torch
         device = "cuda" if torch.cuda.is_available() else "cpu"
         print(
-            f"Worker V2.9: starting TrackNetV3 inference on {device}; "
+            f"Worker V3-dev: starting TrackNetV3 inference on {device}; "
             f"batch_size={BATCH_SIZE}; large_video={LARGE_VIDEO}; "
             f"max_sample_num={MAX_SAMPLE_NUM}",
             flush=True,
@@ -213,7 +213,7 @@ def main() -> int:
         upload_file(client, json_path, json_uri)
         success = True
         log_memory("after_result_upload")
-        print(json.dumps({"worker_version": "2.9b", "status": "completed", "point_count": len(points), "csv_uri": csv_uri, "result_uri": json_uri}), flush=True)
+        print(json.dumps({"worker_version": "3.0-dev", "status": "completed", "point_count": len(points), "csv_uri": csv_uri, "result_uri": json_uri}), flush=True)
         return 0
     finally:
         # Delete the source object only after successful inference AND result upload.
