@@ -4,9 +4,12 @@ on:
   push:
     branches:
       - main
-      - v3-development
-    paths-ignore:
-      - "**.md"
+    paths:
+      - ".github/workflows/deploy-pages.yml"
+      - "index.html"
+      - "cloudrun-api/**"
+      - "tracknet-worker/**"
+      - "cloudbuild-*-v3.yaml"
   workflow_dispatch:
 
 permissions:
@@ -15,8 +18,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: github-pages
-  cancel-in-progress: true
+  group: v2-v3-pages-deploy
+  cancel-in-progress: false
 
 jobs:
   build:
