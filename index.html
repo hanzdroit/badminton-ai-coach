@@ -320,6 +320,10 @@ footer {
       <strong id="frameCount">0</strong>
       <span>Recorded Frames</span>
     </div>
+    <div class="stat">
+      <strong id="liveShuttleSpeed">—</strong>
+      <span>Live shuttle speed estimate</span>
+    </div>
   </div>
 
   <div class="recording-indicator" id="recordingIndicator">
@@ -619,6 +623,9 @@ let shuttleFrameWidth = SHUTTLE_PROCESS_WIDTH;
 let shuttleFrameHeight = 180;
 let shuttleLastSeenAt = null;
 let shuttleCandidateCount = 0;
+let previousLiveShuttleSample = null;
+let liveShuttleSpeedKmh = null;
+let liveShuttleSpeedSamples = [];
 
 let recordedFrames = [];
 let sessionStart = 0;
@@ -779,6 +786,10 @@ resetCalibrationBtn.addEventListener("click", () => {
   courtCalibration.enabled = false;
   courtCalibration.points = [];
   courtCalibration.homography = null;
+  previousLiveShuttleSample = null;
+  liveShuttleSpeedSamples = [];
+  liveShuttleSpeedKmh = null;
+  document.getElementById("liveShuttleSpeed").textContent = "Calibrate";
   canvas.classList.remove("calibrating");
   updateCalibrationUI();
   status("Court calibration reset.");
@@ -797,6 +808,10 @@ canvas.addEventListener("click", event => {
   if (courtCalibration.points.length === 4) {
     try {
       courtCalibration.homography = calculateHomography(courtCalibration.points);
+      previousLiveShuttleSample = null;
+      liveShuttleSpeedSamples = [];
+      liveShuttleSpeedKmh = null;
+      document.getElementById("liveShuttleSpeed").textContent = "Ready";
       courtCalibration.enabled = false;
       canvas.classList.remove("calibrating");
       updateCalibrationUI();
@@ -1760,12 +1775,14 @@ function renderMatchAnalytics(data) {
   }
   const total=Object.values(labels).reduce((sum,value)=>sum+value,0);
   const rows=Object.entries(labels).filter(([name,count])=>count>0).map(([name,count])=>"<div style='display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border)'><span>"+name.charAt(0).toUpperCase()+name.slice(1)+" candidates</span><strong>"+count+"</strong></div>").join("");
-  shotAnalysisResults.innerHTML=total ? rows : "Not enough calibrated shuttle trajectory points to identify shot-pattern candidates.";
+  const eventRows=events.slice(0,12).map(event=>"<div style='display:flex;justify-content:space-between;padding:4px 0;font-size:12px'><span>"+event.type+" · frame "+event.frame+"</span><strong>"+event.speed+" km/h*</strong></div>").join("");
+  shotAnalysisResults.innerHTML=total ? rows+"<div style='margin-top:10px'><strong>Sample trajectory events</strong>"+eventRows+"</div>" : "Not enough calibrated shuttle trajectory points to identify shot-pattern candidates.";
   const notes=[];
   if(!calibration.calibrated) notes.push("Court calibration was not included, so court speed and trajectory classification are unavailable.");
   if(points.length<3) notes.push("Too few visible TrackNet shuttle points were detected.");
   if(homography && peakSpeed>0) notes.push("*Peak shuttle speed is a 2D court-plane estimate from consecutive visible TrackNet points. It is not a radar reading and may be inaccurate during airborne motion, occlusion or tracking jumps.");
   if(total) notes.push("Shot labels are experimental trajectory-pattern candidates, not verified racket strokes. No racket-contact or shuttle-height model is available yet.");
+  if(liveShuttleSpeedSamples.length) notes.push("Live speed preview uses a low-frame-rate browser brightness heuristic and is experimental; do not treat it as a validated smash-speed measurement.");
   analyticsStatus.textContent=notes.join(" ") || "Analysis loaded. No reliable speed or shot-pattern estimate could be produced from this match.";
 }
 
@@ -2236,6 +2253,31 @@ function drawPlayer(track) {
 }
 
 // Save only structured movement data
+function updateLiveShuttleSpeed(candidate, timestamp) {
+  const readout = document.getElementById("liveShuttleSpeed");
+  if (!candidate || candidate.predicted || !courtCalibration.homography) {
+    if (!courtCalibration.homography) readout.textContent = "Calibrate";
+    return;
+  }
+  const court = mapPointToCourt(candidate);
+  if (!court || !court.insideCourt) return;
+  if (previousLiveShuttleSample) {
+    const elapsed = (timestamp - previousLiveShuttleSample.timestamp) / 1000;
+    const distance = Math.hypot(court.x - previousLiveShuttleSample.court.x, court.y - previousLiveShuttleSample.court.y);
+    const speed = elapsed > 0.015 && elapsed < 0.18 ? distance / elapsed * 3.6 : 0;
+    if (speed > 5 && speed < 250) {
+      liveShuttleSpeedSamples.push(speed);
+      liveShuttleSpeedSamples = liveShuttleSpeedSamples.slice(-3);
+      if (liveShuttleSpeedSamples.length >= 3) {
+        const sorted = [...liveShuttleSpeedSamples].sort((a,b)=>a-b);
+        liveShuttleSpeedKmh = sorted[1];
+        readout.textContent = Math.round(liveShuttleSpeedKmh) + "*";
+      }
+    }
+  }
+  previousLiveShuttleSample = { court, timestamp };
+}
+
 function captureMovement(players,timestamp,shuttleCandidate) {
 
   if (!isRecording) return;
@@ -2311,6 +2353,7 @@ function detectLoop() {
 
       const players = assignPlayers(poses);
       const shuttleCandidate = detectShuttleCandidate();
+      updateLiveShuttleSpeed(shuttleCandidate, now);
 
       ctx.clearRect(0,0,canvas.width,canvas.height);
 
