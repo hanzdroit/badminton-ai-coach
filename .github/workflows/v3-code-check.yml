@@ -31,6 +31,8 @@ jobs:
           Path("/tmp/frontend-v3-check.mjs").write_text(scripts[0], encoding="utf-8")
           PY
           node --check /tmp/frontend-v3-check.mjs
+      - name: Run V3 release contract tests
+        run: python -m unittest discover -s tests -p "test_*.py" -v
       - name: Verify V3 cloud safety guard
         run: |
           grep -q 'const CLOUD_FEATURES_ENABLED = false' index.html
