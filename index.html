@@ -456,6 +456,20 @@ footer {
   </p>
 </section>
 
+<section class="panel" id="matchAnalyticsPanel">
+  <h2>Match Analytics Dashboard</h2>
+  <p class="calibration-help">Post-match analysis combines calibrated player movement and TrackNet shuttle tracking. Experimental shot labels and speed estimates are not radar measurements.</p>
+  <div class="stats" id="analyticsSummary">
+    <div class="stat"><strong id="analyticsDuration">—</strong><span>Duration</span></div>
+    <div class="stat"><strong id="analyticsShuttlePoints">—</strong><span>Visible shuttle points</span></div>
+    <div class="stat"><strong id="analyticsPeakSpeed">—</strong><span>Peak shuttle speed</span></div>
+  </div>
+  <p id="analyticsStatus" class="calibration-help">Match analytics will appear after an AI analysis result is loaded.</p>
+  <h3>Shot Pattern Candidates</h3>
+  <div id="shotAnalysisResults" class="calibration-help">No shot pattern data yet.</div>
+  <p class="calibration-help">Shot types are heuristic candidates from shuttle trajectory shape. A racket/contact detector is not yet implemented, so some shots will remain unclassified.</p>
+</section>
+
 <section class="panel" id="heatmapPanel">
   <h2>Player Movement Heatmap</h2>
   <p class="calibration-help">Generate a separate court-position heatmap for each detected player. Court calibration is required for metre-based mapping.</p>
@@ -533,6 +547,11 @@ const cameraCapabilityStatus = document.getElementById("cameraCapabilityStatus")
 const heatmapPlayerSelect = document.getElementById("heatmapPlayerSelect");
 const heatmapCanvas = document.getElementById("heatmapCanvas");
 const heatmapStatus = document.getElementById("heatmapStatus");
+const analyticsStatus = document.getElementById("analyticsStatus");
+const analyticsDuration = document.getElementById("analyticsDuration");
+const analyticsShuttlePoints = document.getElementById("analyticsShuttlePoints");
+const analyticsPeakSpeed = document.getElementById("analyticsPeakSpeed");
+const shotAnalysisResults = document.getElementById("shotAnalysisResults");
 const APP_VERSION = "3.0-dev";
 const CLOUD_FEATURES_ENABLED = false; // Re-enable only after V3 code and API are reviewed together.
 let selectedCameraDeviceId = "";
@@ -1638,9 +1657,13 @@ async function pollAnalysisJob(base, jobId) {
             const data = await resultResponse.json();
             await refreshMatchHistory();
             const points = data.shuttle?.points || [];
-            const visible = points.filter(p => p.visibility && p.x > 0 && p.y > 0).length;
+            const visible = points.filter(p => p.visible && p.x > 0 && p.y > 0).length;
             cloudResults.innerHTML = `<strong>Analysis complete</strong><br>Video frames: ${data.video?.frame_count ?? "—"}<br>Shuttle points detected: ${visible}<br>Player movement frames: ${data.movement?.frameCount ?? 0}<br><small>Raw camera video was deleted only after stored results were successfully verified.</small>`;
             cloudResults.style.display = "block";
+            renderMatchAnalytics(data);
+            if (Array.isArray(data.movement?.frames) && data.movement.frames.length) {
+              drawPlayerHeatmap(data.movement.frames);
+            }
             if (job.share_video_available) addShareVideoDownload(base, jobId);
           }
         } else if (job.upload?.received) {
@@ -1660,6 +1683,90 @@ async function pollAnalysisJob(base, jobId) {
     }
   };
   window.setTimeout(poll, 2500);
+}
+
+function solveAnalyticsHomography(imagePoints, courtWidth, courtLength) {
+  if (!Array.isArray(imagePoints) || imagePoints.length !== 4) return null;
+  const targets = [[0,0],[courtWidth,0],[courtWidth,courtLength],[0,courtLength]];
+  const matrix = [];
+  imagePoints.forEach((point,index) => {
+    const u=point.x, v=point.y, X=targets[index][0], Y=targets[index][1];
+    matrix.push([u,v,1,0,0,0,-X*u,-X*v,X]);
+    matrix.push([0,0,0,u,v,1,-Y*u,-Y*v,Y]);
+  });
+  for (let col=0; col<8; col++) {
+    let pivot=col;
+    for (let row=col+1; row<8; row++) if (Math.abs(matrix[row][col])>Math.abs(matrix[pivot][col])) pivot=row;
+    if (Math.abs(matrix[pivot][col])<1e-10) return null;
+    [matrix[col],matrix[pivot]]=[matrix[pivot],matrix[col]];
+    const divisor=matrix[col][col];
+    for (let j=col;j<=8;j++) matrix[col][j]/=divisor;
+    for (let row=0;row<8;row++) if(row!==col){const factor=matrix[row][col];for(let j=col;j<=8;j++)matrix[row][j]-=factor*matrix[col][j];}
+  }
+  return matrix.map(row=>row[8]);
+}
+
+function renderMatchAnalytics(data) {
+  const movement=data.movement || {};
+  const shuttle=data.shuttle || {};
+  const points=(shuttle.points || []).filter(point=>point.visible && Number.isFinite(point.x) && Number.isFinite(point.y)).sort((a,b)=>a.frame-b.frame);
+  const fps=Number(shuttle.fps || data.video?.fps || 0);
+  const duration=fps>0 ? Number(shuttle.frame_count || data.video?.frame_count || 0)/fps : Number(movement.durationSeconds || 0);
+  analyticsDuration.textContent=duration>0 ? Math.floor(duration/60)+":"+String(Math.floor(duration%60)).padStart(2,"0") : "—";
+  analyticsShuttlePoints.textContent=String(points.length);
+  const calibration=movement.courtCalibration || {};
+  const width=Number(shuttle.video_width || 0), height=Number(shuttle.video_height || 0);
+  const courtWidth=Number(calibration.courtWidthMetres || COURT_WIDTH_M);
+  const courtLength=Number(calibration.courtLengthMetres || COURT_LENGTH_M);
+  const corners=calibration.imagePointsNormalized || [];
+  const homography=calibration.calibrated && width>0 && height>0 ? solveAnalyticsHomography(corners,courtWidth,courtLength) : null;
+  let peakSpeed=0, peakSegment=null;
+  const mapped=[];
+  if (homography && fps>0) {
+    const [a,b,c,d,e,f,g,h]=homography;
+    for (const point of points) {
+      const x=point.x/width, y=point.y/height, den=g*x+h*y+1;
+      if (Math.abs(den)<1e-8) continue;
+      const court={x:(a*x+b*y+c)/den,y:(d*x+e*y+f)/den,frame:point.frame};
+      if (court.x<0 || court.x>courtWidth || court.y<0 || court.y>courtLength) continue;
+      mapped.push(court);
+    }
+    for(let i=1;i<mapped.length;i++){
+      const prev=mapped[i-1],cur=mapped[i],delta=cur.frame-prev.frame;
+      if(delta<1 || delta>3) continue;
+      const speed=Math.hypot(cur.x-prev.x,cur.y-prev.y)*fps/delta*3.6;
+      if(Number.isFinite(speed) && speed>peakSpeed){peakSpeed=speed;peakSegment={from:prev,to:cur};}
+    }
+  }
+  analyticsPeakSpeed.textContent=homography && peakSpeed>0 ? Math.round(peakSpeed)+" km/h*" : "—";
+  const labels={smash:0,drive:0,drop:0,clear:0,lift:0,unclassified:0};
+  const events=[];
+  if(homography && mapped.length>2 && fps>0){
+    for(let i=1;i<mapped.length-1;i++){
+      const p0=mapped[i-1],p1=mapped[i],p2=mapped[i+1];
+      const dt=(p2.frame-p0.frame)/fps;
+      if(dt<=0 || dt>0.15) continue;
+      const vx=(p2.x-p0.x)/dt, vy=(p2.y-p0.y)/dt;
+      const speed=Math.hypot(vx,vy)*3.6;
+      const vertical=Math.abs(vy), horizontal=Math.abs(vx);
+      let type="unclassified";
+      if(speed>100 && vertical>horizontal*1.15) type="smash";
+      else if(speed>55 && horizontal>vertical*1.2) type="drive";
+      else if(speed<35 && vertical>horizontal*0.8) type=vy<0?"lift":"drop";
+      else if(speed>=35 && vy<0 && vertical>horizontal*0.45) type="clear";
+      labels[type]++;
+      if(type!=="unclassified" && events.length<80) events.push({frame:p1.frame,type,speed:Math.round(speed)});
+    }
+  }
+  const total=Object.values(labels).reduce((sum,value)=>sum+value,0);
+  const rows=Object.entries(labels).filter(([name,count])=>count>0).map(([name,count])=>"<div style='display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border)'><span>"+name.charAt(0).toUpperCase()+name.slice(1)+" candidates</span><strong>"+count+"</strong></div>").join("");
+  shotAnalysisResults.innerHTML=total ? rows : "Not enough calibrated shuttle trajectory points to identify shot-pattern candidates.";
+  const notes=[];
+  if(!calibration.calibrated) notes.push("Court calibration was not included, so court speed and trajectory classification are unavailable.");
+  if(points.length<3) notes.push("Too few visible TrackNet shuttle points were detected.");
+  if(homography && peakSpeed>0) notes.push("*Peak shuttle speed is a 2D court-plane estimate from consecutive visible TrackNet points. It is not a radar reading and may be inaccurate during airborne motion, occlusion or tracking jumps.");
+  if(total) notes.push("Shot labels are experimental trajectory-pattern candidates, not verified racket strokes. No racket-contact or shuttle-height model is available yet.");
+  analyticsStatus.textContent=notes.join(" ") || "Analysis loaded. No reliable speed or shot-pattern estimate could be produced from this match.";
 }
 
 function buildMovementOutput() {
@@ -2452,10 +2559,10 @@ stopCameraBtn.addEventListener("click", () => {
 
 });
 
-function drawPlayerHeatmap() {
+function drawPlayerHeatmap(sourceFrames = recordedFrames) {
   const selectedPlayer = heatmapPlayerSelect.value;
   const points = [];
-  for (const frame of recordedFrames) {
+  for (const frame of sourceFrames) {
     for (const player of (frame.players || [])) {
       if (selectedPlayer !== "all" && player.id !== selectedPlayer) continue;
       if (player.court && player.court.insideCourt && Number.isFinite(player.court.x) && Number.isFinite(player.court.y)) points.push(player.court);
