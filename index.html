@@ -256,7 +256,7 @@ footer {
 <header>
   <h1>🏸 Badminton AI Coach</h1>
   <p>Live Player Detection & Skeleton Tracking</p>
-  <p>V3 Development · <strong id="appVersionLabel">Version 3a</strong> · Four-player tracking · Camera controls · Audio capture · Match analysis foundation</p>
+  <p>V3 Development · <strong id="appVersionLabel">Version loading…</strong> · Four-player tracking · Camera controls · Audio capture · Match analysis foundation</p>
 </header>
 
 <main>
@@ -568,6 +568,7 @@ const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const coachingInsights = document.getElementById("coachingInsights");
 const APP_VERSION = "3a";
+document.getElementById("appVersionLabel").textContent = "Version " + APP_VERSION;
 const CLOUD_FEATURES_ENABLED = false; // Re-enable only after V3 code and API are reviewed together.
 let selectedCameraDeviceId = "";
 let activeSessionId = localStorage.getItem("badmintonActiveSessionId") || null;
