@@ -1,0 +1,62 @@
+name: Deploy V2 and V3 to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+      - v3-development
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout V2 production (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: source-v2
+
+      - name: Checkout V3 development
+        uses: actions/checkout@v4
+        with:
+          ref: v3-development
+          path: source-v3
+
+      - name: Assemble site without changing V2
+        run: |
+          mkdir -p _site/v3
+          cp source-v2/index.html _site/index.html
+          cp source-v3/index.html _site/v3/index.html
+          touch _site/.nojekyll
+          touch _site/v3/.nojekyll
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
