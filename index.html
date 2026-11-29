@@ -534,6 +534,7 @@ const heatmapPlayerSelect = document.getElementById("heatmapPlayerSelect");
 const heatmapCanvas = document.getElementById("heatmapCanvas");
 const heatmapStatus = document.getElementById("heatmapStatus");
 const APP_VERSION = "3.0-dev";
+const CLOUD_FEATURES_ENABLED = false; // Re-enable only after V3 code and API are reviewed together.
 let selectedCameraDeviceId = "";
 let activeSessionId = localStorage.getItem("badmintonActiveSessionId") || null;
 const CLOUD_API_BASE = "https://badminton-cloud-api-330288568190.asia-southeast1.run.app";
@@ -1051,6 +1052,10 @@ async function getCloudHealth(timeoutMs = 10000) {
 }
 
 async function checkCloudConnection() {
+  if (!CLOUD_FEATURES_ENABLED) {
+    cloudStatus.textContent = "V3 local development mode · Cloud Run calls are disabled. V2.9b remains untouched.";
+    return;
+  }
   cloudStatus.textContent = "Checking cloud API and AI model…";
   try {
     const health = await getCloudHealth();
@@ -1179,6 +1184,7 @@ document.getElementById("saveMovementBtn").addEventListener("click", () => {
 });
 
 async function createCloudSession() {
+  if (!CLOUD_FEATURES_ENABLED) throw new Error("Cloud uploads are paused during V3 local development. No Cloud Run deployment or API changes have been made.");
   let response;
   try {
     response = await fetch(CLOUD_API_BASE + "/api/v1/sessions", { method:"POST", headers:cloudHeaders(), mode:"cors" });
@@ -1197,6 +1203,13 @@ async function createCloudSession() {
 }
 
 async function refreshMatchHistory() {
+  if (!CLOUD_FEATURES_ENABLED) {
+    const statusEl = document.getElementById("sessionStatus");
+    const listEl = document.getElementById("matchHistoryList");
+    if (statusEl) statusEl.textContent = "Cloud match history is paused while V3 code is being developed.";
+    if (listEl) listEl.textContent = "Existing V2.9b cloud data is untouched.";
+    return;
+  }
   const statusEl = document.getElementById("sessionStatus");
   const listEl = document.getElementById("matchHistoryList");
   if (!statusEl || !listEl) return;
@@ -1230,6 +1243,10 @@ document.getElementById("newSessionBtn")?.addEventListener("click", async () => 
 });
 
 async function uploadExistingVideoForAnalysis(file) {
+  if (!CLOUD_FEATURES_ENABLED) {
+    document.getElementById("existingVideoStatus").textContent = "V3 local development mode: cloud upload is disabled until the V3 API is ready.";
+    return;
+  }
   const status = document.getElementById("existingVideoStatus");
   const button = document.getElementById("analyseExistingVideoBtn");
   if (!file || !/\.(mp4|webm|mov|m4v)$/i.test((file.name || "").trim())) {
@@ -1493,6 +1510,13 @@ function promptMePlayerSelection() {
 }
 
 async function uploadVideoForAnalysis(blob, filename) {
+  if (!CLOUD_FEATURES_ENABLED) {
+    cloudStatus.textContent = "Recording is saved locally. Cloud upload is disabled during V3 code development.";
+    cloudResults.style.display = "block";
+    cloudResults.textContent = "V3 local mode: use the local download buttons. No video or movement data has been sent to Cloud Run.";
+    recordMessage("Recording is available locally. Cloud upload will be enabled after V3 code is complete and reviewed.");
+    return;
+  }
   if (!blob || !blob.size) {
     cloudStatus.textContent = "Video capture failed: the browser produced an empty recording.";
     recordMessage("No video data was captured. Please check camera permissions and try recording again.");
