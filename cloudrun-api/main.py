@@ -11,10 +11,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 PROJECT_ID = os.environ["GCP_PROJECT_ID"]
 REGION = os.getenv("GCP_REGION", "asia-southeast1")
-JOB_NAME = os.getenv("TRACKNET_JOB_NAME", "badminton-tracknet-worker")
+JOB_NAME = os.getenv("TRACKNET_JOB_NAME", "badminton-tracknet-worker-v3")
 BUCKET_NAME = os.environ["GCS_BUCKET"]
 UPLOAD_LIMIT_MB = int(os.getenv("UPLOAD_LIMIT_MB", "500"))
-API_VERSION = "3.0-dev-match-analytics"
+API_VERSION = "3a-cloud-api"
 
 app = FastAPI(title="Badminton AI Coach Cloud API", version=API_VERSION)
 # GitHub Pages is the production frontend. Always allow its origin even when
@@ -212,7 +212,7 @@ def complete_upload(job_id: str):
         raise HTTPException(400,"Movement JSON must contain a frames array.")
     if len(movement.get("frames",[])) > 1000000:
         raise HTTPException(413,"Movement JSON contains too many frames.")
-    if movement.get("version") not in (None,"3.0-dev","2.9b"):
+    if movement.get("version") not in (None,"3a","3.0-dev","2.9b"):
         raise HTTPException(400,"Unsupported movement data version.")
     job["app_version"] = movement.get("version","unknown")
     job["movement_frame_count"] = int(movement.get("frameCount",len(movement["frames"])) or 0)
