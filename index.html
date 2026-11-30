@@ -600,6 +600,35 @@ let activeInputMode = "camera";
 let cameraRunning = false;
 let isRecording = false;
 let animationId = null;
+let recordingWakeLock = null;
+
+async function keepScreenAwake() {
+  if (!isRecording || !("wakeLock" in navigator)) return false;
+  try {
+    if (recordingWakeLock && !recordingWakeLock.released) return true;
+    recordingWakeLock = await navigator.wakeLock.request("screen");
+    recordingWakeLock.addEventListener("release", () => {
+      recordingWakeLock = null;
+    }, { once: true });
+    return true;
+  } catch (error) {
+    console.warn("Screen Wake Lock unavailable:", error);
+    return false;
+  }
+}
+
+async function releaseRecordingWakeLock() {
+  if (!recordingWakeLock) return;
+  const lock = recordingWakeLock;
+  recordingWakeLock = null;
+  try { await lock.release(); } catch (error) {
+    console.warn("Could not release screen wake lock:", error);
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && isRecording) keepScreenAwake();
+});
 
 let lastDetectionTime = 0;
 let detectionFPS = 0;
@@ -2570,7 +2599,7 @@ function detectLoop() {
 }
 
 // Start movement recording
-startRecordBtn.addEventListener("click", () => {
+startRecordBtn.addEventListener("click", async () => {
 
   if (!cameraRunning || isRecording) return;
 
@@ -2589,6 +2618,12 @@ startRecordBtn.addEventListener("click", () => {
   sessionStart = performance.now();
   lastSavedFrame = 0;
   isRecording = true;
+  const wakeLockAcquired = await keepScreenAwake();
+  if (!wakeLockAcquired) {
+    cameraCapabilityStatus.textContent = "Screen stay-awake is unavailable in this browser. Keep the phone plugged in and set Screen timeout to the longest option during recording.";
+  } else {
+    cameraCapabilityStatus.textContent = "Screen will stay awake while recording. Keep this page open.";
+  }
   cameraBtn.textContent = "Stop Recording";
   cameraBtn.classList.add("danger");
 
@@ -2648,6 +2683,7 @@ stopRecordBtn.addEventListener("click", () => {
   if (!isRecording) return;
 
   isRecording = false;
+  releaseRecordingWakeLock();
   cameraBtn.textContent = "Finalising Recording…";
   cameraBtn.disabled = true;
   cameraBtn.classList.remove("danger");
@@ -2720,6 +2756,7 @@ stopCameraBtn.addEventListener("click", () => {
 
   if (isRecording) {
     isRecording = false;
+    releaseRecordingWakeLock();
     if (annotatedRecorder && annotatedRecorder.state !== "inactive") annotatedRecorder.stop();
     if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
     recordMessage("Camera stopped. Active recording was stopped.");
