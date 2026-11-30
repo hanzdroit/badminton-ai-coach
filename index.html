@@ -567,7 +567,7 @@ const shotAnalysisResults = document.getElementById("shotAnalysisResults");
 const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const coachingInsights = document.getElementById("coachingInsights");
-const APP_VERSION = "3c";
+const APP_VERSION = "3d";
 document.getElementById("appVersionLabel").textContent = "Version " + APP_VERSION;
 const CLOUD_FEATURES_ENABLED = true;
 let selectedCameraDeviceId = "";
@@ -626,9 +626,16 @@ async function releaseRecordingWakeLock() {
   }
 }
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && isRecording) keepScreenAwake();
-});
+async function restoreRecordingWakeLock() {
+  if (document.visibilityState === "visible" && isRecording) {
+    const restored = await keepScreenAwake();
+    if (restored) cameraCapabilityStatus.textContent = "Screen stay-awake is active during recording.";
+  }
+}
+
+document.addEventListener("visibilitychange", restoreRecordingWakeLock);
+window.addEventListener("pageshow", restoreRecordingWakeLock);
+window.addEventListener("focus", restoreRecordingWakeLock);
 
 let lastDetectionTime = 0;
 let detectionFPS = 0;
@@ -1985,7 +1992,9 @@ async function refreshCameraCapabilities() {
   } else {
     cameraZoomSelect.disabled = true;
     cameraZoomSelect.innerHTML = "<option value=\"\">Native camera zoom unavailable</option>";
-    cameraCapabilityStatus.textContent = camerasCountText(cameraDeviceSelect.options.length) + " Digital zoom controls are not exposed by this browser. Check the camera lens selector for a separate ultrawide lens.";
+    const activeLabel = currentTrack.label || "selected camera";
+    cameraCapabilityStatus.textContent = activeLabel + ". " + camerasCountText(cameraDeviceSelect.options.length) +
+      " This browser does not expose a software zoom range for this lens. If an ultrawide lens is not listed above, the 0.6x camera is not available to the app.";
   }
 }
 
@@ -2010,7 +2019,10 @@ cameraZoomSelect.addEventListener("change", async () => {
   if (!track || !cameraZoomSelect.value) return;
   try {
     await track.applyConstraints({ advanced: [{ zoom: Number(cameraZoomSelect.value) }] });
-    cameraCapabilityStatus.textContent = "Camera zoom set to " + Number(cameraZoomSelect.value).toFixed(1) + "x.";
+    const appliedZoom = track.getSettings?.().zoom;
+    cameraCapabilityStatus.textContent = Number.isFinite(appliedZoom)
+      ? "Camera zoom confirmed at " + appliedZoom.toFixed(1) + "x."
+      : "The browser accepted the zoom request but did not report the applied value. Check the preview before recording.";
   } catch (error) {
     cameraCapabilityStatus.textContent = "This camera/browser rejected that zoom setting: " + error.message;
   }
