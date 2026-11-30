@@ -21,7 +21,7 @@ class V3ReleaseContractTests(unittest.TestCase):
     def test_v3_frontend_cannot_fall_back_to_v2_api(self):
         match = re.search(r'const CLOUD_API_BASE = "([^"]+)"', self.frontend)
         self.assertIsNotNone(match)
-        self.assertEqual(match.group(1), "https://YOUR-V3-CLOUD-RUN-URL")
+        self.assertEqual(match.group(1), "https://badminton-cloud-api-v3-330288568190.asia-southeast1.run.app")
         self.assertNotIn("badminton-cloud-api-330288568190", self.frontend)
 
     def test_movement_upload_contract_matches_api(self):
