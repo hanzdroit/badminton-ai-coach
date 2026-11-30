@@ -2,7 +2,7 @@ substitutions:
   _REGION: asia-southeast1
   _REPOSITORY: badminton-ai
   _IMAGE: badminton-cloud-api-v3
-  _TAG: v3-dev
+  _TAG: v3a
 
 steps:
   - name: gcr.io/cloud-builders/docker
