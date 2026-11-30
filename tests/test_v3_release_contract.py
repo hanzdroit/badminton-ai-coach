@@ -48,8 +48,13 @@ class V3ReleaseContractTests(unittest.TestCase):
 
     def test_release_runbook_requires_separate_v3_services(self):
         self.assertIn("badminton-cloud-api-v3", self.runbook)
+        self.assertIn('os.getenv("TRACKNET_JOB_NAME", "badminton-tracknet-worker-v3")', self.api)
+        self.assertIn('movement.get("version") not in (None,"3a","3.0-dev","2.9b")', self.api)
+        self.assertIn("_TAG: v3a", self.api_build)
+        self.assertIn("_TAG: v3a", self.worker_build)
         self.assertIn("badminton-tracknet-worker-v3", self.runbook)
         self.assertIn("Do not point it at the existing V2.9b service", self.runbook)
+        self.assertIn("gcloud run jobs create badminton-tracknet-worker-v3", self.runbook)
 
 
 if __name__ == "__main__":
