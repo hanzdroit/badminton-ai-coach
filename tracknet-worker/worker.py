@@ -92,7 +92,7 @@ def main() -> int:
     success = False
 
     try:
-        print("Worker V3-dev: downloading source video and model checkpoints", flush=True)
+        print("Worker V3a: downloading source video and model checkpoints", flush=True)
         log_memory("before_download")
         download_gcs(client, input_uri, local_video)
         if not convert_only:
@@ -122,7 +122,7 @@ def main() -> int:
         # This survives a later TrackNet failure and is separate from the raw upload.
         share_uri = share_output_uri or f"gs://{input_bucket_name}/shares/{Path(input_object_name).stem}.mp4"
         upload_file(client, analysis_video, share_uri)
-        print(json.dumps({"worker_version":"3.0-dev","stage":"share_mp4_ready","share_uri":share_uri,
+        print(json.dumps({"worker_version":"3a","stage":"share_mp4_ready","share_uri":share_uri,
                           "size_bytes":analysis_video.stat().st_size,"convert_only":convert_only}), flush=True)
 
         if convert_only:
@@ -213,7 +213,7 @@ def main() -> int:
         upload_file(client, json_path, json_uri)
         success = True
         log_memory("after_result_upload")
-        print(json.dumps({"worker_version": "3.0-dev", "status": "completed", "point_count": len(points), "csv_uri": csv_uri, "result_uri": json_uri}), flush=True)
+        print(json.dumps({"worker_version": "3a", "status": "completed", "point_count": len(points), "csv_uri": csv_uri, "result_uri": json_uri}), flush=True)
         return 0
     finally:
         # Delete the source object only after successful inference AND result upload.
