@@ -16,7 +16,7 @@ class V3ReleaseContractTests(unittest.TestCase):
         cls.runbook = (ROOT / "V3_RELEASE_RUNBOOK.md").read_text(encoding="utf-8")
 
     def test_v3b_cloud_calls_are_enabled(self):
-        self.assertRegex(self.frontend, r'const APP_VERSION = "3d"\s*;')
+        self.assertRegex(self.frontend, r'const APP_VERSION = "3e"\s*;')
         self.assertRegex(self.frontend, r"const CLOUD_FEATURES_ENABLED = true\s*;")
 
     def test_v3_frontend_cannot_fall_back_to_v2_api(self):
