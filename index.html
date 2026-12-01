@@ -567,7 +567,7 @@ const shotAnalysisResults = document.getElementById("shotAnalysisResults");
 const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const coachingInsights = document.getElementById("coachingInsights");
-const APP_VERSION = "3d";
+const APP_VERSION = "3e";
 document.getElementById("appVersionLabel").textContent = "Version " + APP_VERSION;
 const CLOUD_FEATURES_ENABLED = true;
 let selectedCameraDeviceId = "";
@@ -1416,34 +1416,66 @@ document.getElementById("uploadRecordedBtn").addEventListener("click",async()=>{
 
 
 async function uploadBlobInChunks(uploadUrl, blob, label, progressTarget = cloudStatus) {
+  // GCS resumable uploads require 256 KiB-aligned chunks (except the final chunk).
   const chunkSize = 8 * 1024 * 1024;
   let offset = 0;
+  let attempts = 0;
+  const maxAttempts = 4;
+
+  const sendRequest = (method, body, contentRange) => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, uploadUrl, true);
+    if (body && blob.type) xhr.setRequestHeader("Content-Type", blob.type);
+    xhr.setRequestHeader("Content-Range", contentRange);
+    xhr.timeout = 120000;
+    xhr.onload = () => resolve({ status: xhr.status, range: xhr.getResponseHeader("Range"), responseText: xhr.responseText });
+    xhr.onerror = () => reject(new Error("Network/CORS error while contacting Google Cloud Storage."));
+    xhr.ontimeout = () => reject(new Error("Google Cloud Storage request timed out after 120 seconds."));
+    xhr.send(body || null);
+  });
+
+  const queryCommittedOffset = async () => {
+    const response = await sendRequest("PUT", null, `bytes */${blob.size}`);
+    if (response.status === 200 || response.status === 201) return blob.size;
+    if (response.status !== 308) throw new Error(`Could not check resumable upload status (HTTP ${response.status}).`);
+    const match = (response.range || "").match(/bytes=0-(\\d+)/i);
+    return match ? Number(match[1]) + 1 : 0;
+  };
+
   while (offset < blob.size) {
     const endExclusive = Math.min(offset + chunkSize, blob.size);
     const chunk = blob.slice(offset, endExclusive);
-    const responseStatus = await new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("PUT", uploadUrl, true);
-      xhr.setRequestHeader("Content-Type", blob.type || "application/octet-stream");
-      xhr.setRequestHeader("Content-Range", `bytes ${offset}-${endExclusive - 1}/${blob.size}`);
-      xhr.upload.onprogress = event => {
-        const uploaded = offset + (event.lengthComputable ? event.loaded : 0);
-        progressTarget.textContent = `${label}… ${Math.min(100, Math.round(uploaded / blob.size * 100))}%`;
-      };
-      xhr.onload = () => {
-        if (xhr.status === 308 || xhr.status === 200 || xhr.status === 201) resolve(xhr.status);
-        else reject(new Error(`${label} returned HTTP ${xhr.status}.`));
-      };
-      xhr.onerror = () => reject(new Error(`${label} failed. Check Cloud Storage CORS and network connection.`));
-      xhr.ontimeout = () => reject(new Error(`${label} timed out.`));
-      xhr.timeout = 30 * 60 * 1000;
-      xhr.send(chunk);
-    });
-    offset = endExclusive;
-    if (responseStatus === 200 || responseStatus === 201) break;
+    const rangeHeader = `bytes ${offset}-${endExclusive - 1}/${blob.size}`;
+    try {
+      const response = await sendRequest("PUT", chunk, rangeHeader);
+      if (response.status === 200 || response.status === 201) {
+        offset = blob.size;
+        break;
+      }
+      if (response.status !== 308) {
+        throw new Error(`${label} returned HTTP ${response.status}: ${(response.responseText || "").slice(0, 300)}`);
+      }
+      const match = (response.range || "").match(/bytes=0-(\\d+)/i);
+      const acknowledged = match ? Number(match[1]) + 1 : 0;
+      if (acknowledged <= offset) throw new Error("Cloud Storage did not acknowledge the uploaded chunk.");
+      offset = Math.min(acknowledged, blob.size);
+      attempts = 0;
+    } catch (error) {
+      attempts += 1;
+      if (attempts >= maxAttempts) throw new Error(`${label} stopped after ${attempts} attempts at ${formatBytes(offset)} of ${formatBytes(blob.size)}. ${error.message}`);
+      await new Promise(resolve => setTimeout(resolve, Math.min(1000 * (2 ** (attempts - 1)), 8000)));
+      // The previous PUT may have reached Storage even if the browser lost its response.
+      // Query the committed byte range before retrying to avoid duplicate/corrupt chunks.
+      try {
+        offset = await queryCommittedOffset();
+        attempts = 0;
+      } catch (statusError) {
+        if (attempts >= maxAttempts) throw statusError;
+      }
+    }
+    progressTarget.textContent = `${label}… ${Math.min(100, Math.round(offset / blob.size * 100))}% (${formatBytes(offset)} / ${formatBytes(blob.size)})`;
   }
 }
-
 
 function startAnnotatedRecording() {
   if (!HTMLCanvasElement.prototype.captureStream || !window.MediaRecorder) {
