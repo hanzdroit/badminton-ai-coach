@@ -1467,8 +1467,13 @@ async function uploadBlobInChunks(uploadUrl, blob, label, progressTarget = cloud
       // The previous PUT may have reached Storage even if the browser lost its response.
       // Query the committed byte range before retrying to avoid duplicate/corrupt chunks.
       try {
-        offset = await queryCommittedOffset();
-        attempts = 0;
+        const confirmedOffset = await queryCommittedOffset();
+        if (confirmedOffset > offset) {
+          offset = confirmedOffset;
+          attempts = 0;
+        } else {
+          offset = confirmedOffset;
+        }
       } catch (statusError) {
         if (attempts >= maxAttempts) throw statusError;
       }
