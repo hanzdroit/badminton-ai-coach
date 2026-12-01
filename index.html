@@ -248,15 +248,118 @@ footer {
   color:var(--muted);
   font-size:12px;
 }
+
+/* V3h dashboard layout refresh — presentation only; existing control IDs and JS behaviour retained. */
+:root {
+  --bg:#07111f; --panel:#101f33; --border:#263d59; --muted:#9fb2ca;
+  --accent-blue:#72b4ff; --button-navy:#28558a; --yellow:#ffd86b;
+}
+body { background:radial-gradient(ellipse at 50% -20%,#183454 0%,#07111f 58%); color:#f4f8ff; }
+header {
+  position:relative; padding:18px max(18px,calc((100% - 1180px)/2)) 0;
+  background:rgba(7,17,31,.92); border-bottom:1px solid rgba(114,180,255,.18);
+}
+.header-inner { max-width:1180px; margin:0 auto; display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.brand-lockup { display:flex; align-items:center; gap:13px; }
+.brand-mark { width:46px; height:46px; display:grid; place-items:center; border-radius:14px; background:linear-gradient(145deg,#244d78,#142b46); font-size:25px; box-shadow:inset 0 1px 0 #ffffff22; }
+header h1 { font-size:21px; letter-spacing:-.4px; }
+header p { color:var(--muted); margin:5px 0 0; font-size:12px; }
+.header-meta { display:flex; align-items:center; gap:9px; }
+.version-pill { display:inline-flex; align-items:center; border:1px solid #4778a8; border-radius:999px; padding:6px 11px; background:#122d49; color:#b9dcff; font-size:12px; font-weight:700; }
+.build-label { color:#7890ac; font-size:10px; letter-spacing:1.1px; font-weight:700; }
+.quick-nav { max-width:1180px; margin:15px auto 0; display:flex; gap:7px; overflow-x:auto; padding:0 0 12px; scrollbar-width:thin; }
+.quick-nav a { flex:0 0 auto; text-decoration:none; color:#b9cce2; font-size:12px; font-weight:700; padding:8px 12px; border:1px solid #29415f; border-radius:999px; background:#0d1b2d; }
+.quick-nav a:hover { color:white; border-color:#72b4ff; background:#142a43; }
+main {
+  width:min(100% - 32px,1180px); margin:22px auto 34px;
+  display:grid; grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr);
+  grid-template-areas:"setup history" "upload live" "advanced advanced" "results results" "analytics heatmap" "detection detection";
+  gap:16px; align-items:start;
+}
+#matchSetupPanel { grid-area:setup; }
+#matchHistoryPanel { grid-area:history; }
+#existingVideoPanel { grid-area:upload; }
+#liveRecordPanel { grid-area:live; }
+#advancedSettings { grid-area:advanced; }
+#liveRecordPanel + details { grid-area:advanced; }
+main > section.panel:nth-of-type(5) { grid-area:results; }
+#matchAnalyticsPanel { grid-area:analytics; }
+#heatmapPanel { grid-area:heatmap; }
+main > section.panel:last-of-type { grid-area:detection; }
+.panel {
+  margin:0; padding:19px; border-radius:17px;
+  background:linear-gradient(155deg,rgba(18,36,58,.98),rgba(13,27,45,.98));
+  border:1px solid rgba(116,157,203,.2);
+  box-shadow:0 12px 34px rgba(0,0,0,.16);
+}
+.panel h2 { font-size:16px; letter-spacing:-.2px; margin:0 0 14px; }
+.panel h3 { font-size:13px; margin:18px 0 8px; color:#dceaff; }
+label { color:#bdcde0; font-weight:600; }
+input[type=file] { display:block; width:100%; margin:8px 0 12px; color:#c6d6e9; }
+button,select { border-radius:11px; min-height:43px; }
+button { background:linear-gradient(135deg,#2d659f,#244a78); box-shadow:0 5px 14px rgba(0,0,0,.14); transition:transform .15s ease,filter .15s ease; }
+button:hover:not(:disabled) { filter:brightness(1.12); transform:translateY(-1px); }
+button.secondary { background:#263d58; border:1px solid #3b5879; }
+button.danger { background:linear-gradient(135deg,#bd4552,#8d2e3b); }
+select { background:#091729; border-color:#314b69; }
+.camera-wrap { min-height:220px; aspect-ratio:16/9; border:1px solid #2a4565; border-radius:14px; background:#030912; }
+#camera { width:100%; height:100%; object-fit:contain; }
+.placeholder { max-width:440px; line-height:1.6; }
+.stats { grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+.stat { border:1px solid rgba(104,148,194,.13); background:#091729; border-radius:12px; padding:11px 5px; min-width:0; }
+.stat strong { font-size:20px; }
+.stat span { display:block; line-height:1.35; margin-top:3px; }
+.status,.calibration-status { background:#0a1a2d; border:1px solid rgba(114,180,255,.16); border-radius:10px; padding:10px 12px; }
+.calibration-help { line-height:1.6; }
+#localBackupActions,#meSelectionPanel { border-radius:13px !important; }
+#heatmapCanvas { max-height:560px; }
+details.panel > summary { padding:2px 0; }
+details.panel[open] { padding-bottom:18px; }
+details.panel > div > section.panel { margin-top:14px; background:#0b192b; box-shadow:none; }
+footer { border-top:1px solid rgba(114,180,255,.12); }
+@media (min-width:900px) {
+  #liveRecordPanel { position:relative; }
+  #liveRecordPanel .camera-wrap { min-height:280px; }
+}
+@media (max-width:760px) {
+  header { padding:14px 16px 0; }
+  .build-label { display:none; }
+  main { width:min(100% - 20px,620px); margin:14px auto 24px; display:flex; flex-direction:column; gap:12px; }
+  main > * { width:100%; }
+  .panel { padding:15px; border-radius:14px; }
+  .camera-wrap { min-height:190px; }
+  .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .quick-nav { margin-top:13px; }
+}
+@media (max-width:390px) {
+  .brand-mark { width:40px; height:40px; }
+  header h1 { font-size:18px; }
+  header p { font-size:11px; }
+  .version-pill { font-size:11px; padding:5px 8px; }
+}
+
 </style>
 </head>
 
 <body>
 
 <header>
-  <h1>🏸 Badminton AI Coach</h1>
-  <p>Live Player Detection & Skeleton Tracking</p>
-  <p>V3 Development · <strong id="appVersionLabel">Version loading…</strong> · Four-player tracking · Camera controls · Audio capture · Match analysis foundation</p>
+  <div class="header-inner">
+    <div class="brand-lockup">
+      <div class="brand-mark">🏸</div>
+      <div>
+        <h1>Badminton AI Coach</h1>
+        <p>Match recording · AI analysis · Performance insights</p>
+      </div>
+    </div>
+    <div class="header-meta"><span class="version-pill" id="appVersionLabel">Version loading…</span><span class="build-label">V3 DEVELOPMENT</span></div>
+  </div>
+  <nav class="quick-nav" aria-label="Quick navigation">
+    <a href="#liveRecordPanel">Live Record</a>
+    <a href="#existingVideoPanel">Upload Video</a>
+    <a href="#matchHistoryPanel">Match History</a>
+    <a href="#matchAnalyticsPanel">Analytics</a>
+  </nav>
 </header>
 
 <main>
@@ -286,7 +389,7 @@ footer {
 </section>
 
 <section class="panel" id="existingVideoPanel">
-  <h2>1. Upload Existing Video</h2>
+  <h2>Upload Existing Video</h2>
   <p class="calibration-help">Choose a badminton video already saved on your phone. It will be uploaded to Cloud Storage and sent to TrackNet for shuttle analysis. Player movement overlays are not available for a video that was not recorded inside this app.</p>
   <input id="existingVideoFile" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v">
   <button id="analyseExistingVideoBtn" type="button">Upload & Analyse Video</button>
@@ -401,7 +504,7 @@ footer {
 </details>
 
 <section class="panel">
-  <h2>Recording Results & Downloads</h2>
+  <h2>Recording & Upload Status</h2>
 
   <p style="font-size:13px;color:var(--muted);line-height:1.6">
     V1.8 records video from the phone camera and structured movement data in one session. Point the phone at a laptop screen for YouTube testing, or at the court for a real match. When the app is hosted with its analysis service,
@@ -521,7 +624,7 @@ footer {
 </main>
 
 <footer>
-  Badminton AI Coach V3 Development · Local code testing before cloud deployment
+  Badminton AI Coach · V3 Development
 </footer>
 
 <script type="module">
@@ -567,7 +670,7 @@ const shotAnalysisResults = document.getElementById("shotAnalysisResults");
 const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const coachingInsights = document.getElementById("coachingInsights");
-const APP_VERSION = "3g";
+const APP_VERSION = "3h";
 document.getElementById("appVersionLabel").textContent = "Version " + APP_VERSION;
 const CLOUD_FEATURES_ENABLED = true;
 let selectedCameraDeviceId = "";
