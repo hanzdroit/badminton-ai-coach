@@ -16,7 +16,7 @@ TRACKNET_DIR = Path(os.getenv("TRACKNET_DIR", "/opt/TrackNetV3"))
 WORK_DIR = Path(os.getenv("WORK_DIR", "/tmp/badminton-job"))
 CHECKPOINT_DIR = Path(os.getenv("CHECKPOINT_DIR", "/tmp/checkpoints"))
 DELETE_SOURCE_AFTER_SUCCESS = os.getenv("DELETE_SOURCE_AFTER_SUCCESS", "false").lower() == "true"
-BATCH_SIZE = os.getenv("BATCH_SIZE", "1")
+BATCH_SIZE = os.getenv("BATCH_SIZE", "2")
 LARGE_VIDEO = os.getenv("LARGE_VIDEO", "true").lower() == "true"
 MAX_SAMPLE_NUM = os.getenv("MAX_SAMPLE_NUM", "1800")
 
@@ -149,9 +149,9 @@ def main() -> int:
         import torch
         device = "cuda" if torch.cuda.is_available() else "cpu"
         print(
-            f"Worker V3-dev: starting TrackNetV3 inference on {device}; "
-            f"batch_size={BATCH_SIZE}; large_video={LARGE_VIDEO}; "
-            f"max_sample_num={MAX_SAMPLE_NUM}",
+            f"Worker V3i: starting TrackNetV3 inference on {device}; "
+            f"batch_size={BATCH_SIZE}; cpu_threads={torch.get_num_threads()}; "
+            f"large_video={LARGE_VIDEO}; max_sample_num={MAX_SAMPLE_NUM}",
             flush=True,
         )
         log_memory("before_tracknet_inference")
