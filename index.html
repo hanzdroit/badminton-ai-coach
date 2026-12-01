@@ -567,7 +567,7 @@ const shotAnalysisResults = document.getElementById("shotAnalysisResults");
 const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const coachingInsights = document.getElementById("coachingInsights");
-const APP_VERSION = "3f";
+const APP_VERSION = "3g";
 document.getElementById("appVersionLabel").textContent = "Version " + APP_VERSION;
 const CLOUD_FEATURES_ENABLED = true;
 let selectedCameraDeviceId = "";
@@ -1740,23 +1740,71 @@ function addShareVideoDownload(base, jobId) {
   cloudResults.style.display = "block";
 }
 
+const activeAnalysisPolls = new Set();
+
 async function pollAnalysisJob(base, jobId) {
+  // Prevent duplicate polling loops for the same job.
+  if (activeAnalysisPolls.has(jobId)) return;
+  activeAnalysisPolls.add(jobId);
+
   const statusUrl = `${base}/api/v1/jobs/${encodeURIComponent(jobId)}`;
+  let retryDelay = 5000;
+  let lastKnownStatus = "processing";
+  let lastKnownProgress = null;
+  let completedResultLoaded = false;
+
   const poll = async () => {
+    let nextDelay = 5000;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 20000);
+
     try {
-      const response = await fetch(statusUrl, { headers: cloudHeaders() });
+      const response = await fetch(statusUrl, {
+        headers: cloudHeaders(),
+        cache: "no-store",
+        signal: controller.signal
+      });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
       const job = await response.json();
+      if (!job || !job.status) throw new Error("The status response was incomplete.");
+
+      retryDelay = 5000;
+      lastKnownStatus = job.status;
+      if (job.progress != null && Number.isFinite(Number(job.progress))) {
+        lastKnownProgress = Number(job.progress);
+      }
+
       if (job.share_video_available) addShareVideoDownload(base, jobId);
-      cloudStatus.textContent = `Cloud analysis: ${job.status || "processing"}${job.progress != null ? ` · ${job.progress}%` : ""}`;
+      cloudStatus.textContent = `Cloud analysis: ${lastKnownStatus}${lastKnownProgress != null ? ` · ${lastKnownProgress}%` : ""}`;
+
       if (["completed", "failed", "cancelled"].includes(job.status)) {
-        await refreshMatchHistory();
-        if (job.status === "completed") {
-          recordMessage("Cloud analysis completed. Shuttle trajectory and movement results are ready.");
-          const resultResponse = await fetch(base + `/api/v1/jobs/${encodeURIComponent(jobId)}/result`, { headers: cloudHeaders() });
-          if (resultResponse.ok) {
+        try { await refreshMatchHistory(); } catch (historyError) {
+          console.warn("Match history refresh failed:", historyError);
+        }
+
+        if (job.status === "completed" && !completedResultLoaded) {
+          cloudStatus.textContent = "Cloud analysis completed. Loading analysis results…";
+          try {
+            const resultController = new AbortController();
+            const resultTimeout = window.setTimeout(() => resultController.abort(), 30000);
+            let resultResponse;
+            try {
+              resultResponse = await fetch(base + `/api/v1/jobs/${encodeURIComponent(jobId)}/result`, {
+                headers: cloudHeaders(),
+                cache: "no-store",
+                signal: resultController.signal
+              });
+            } finally {
+              window.clearTimeout(resultTimeout);
+            }
+            if (!resultResponse.ok) throw new Error(`Results endpoint returned HTTP ${resultResponse.status}`);
+
             const data = await resultResponse.json();
-            await refreshMatchHistory();
+            completedResultLoaded = true;
+            try { await refreshMatchHistory(); } catch (historyError) {
+              console.warn("Match history refresh failed:", historyError);
+            }
             const points = data.shuttle?.points || [];
             const visible = points.filter(p => p.visible && p.x > 0 && p.y > 0).length;
             cloudResults.innerHTML = `<strong>Analysis complete</strong><br>Video frames: ${data.video?.frame_count ?? "—"}<br>Shuttle points detected: ${visible}<br>Player movement frames: ${data.movement?.frameCount ?? 0}<br><small>Raw camera video was deleted only after stored results were successfully verified.</small>`;
@@ -1766,24 +1814,41 @@ async function pollAnalysisJob(base, jobId) {
               drawPlayerHeatmap(data.movement.frames);
             }
             if (job.share_video_available) addShareVideoDownload(base, jobId);
+            cloudStatus.textContent = "Cloud analysis completed · Results loaded.";
+            recordMessage("Cloud analysis completed. Shuttle trajectory and movement results are ready.");
+          } catch (resultError) {
+            // The worker is complete; retry fetching its result without labelling the analysis as failed.
+            cloudStatus.textContent = "Analysis completed. Temporary connection issue loading results; retrying…";
+            console.warn("Could not load completed analysis result:", resultError);
+            nextDelay = retryDelay;
+            retryDelay = Math.min(retryDelay * 2, 30000);
+            window.setTimeout(poll, nextDelay);
+            return;
           }
-        } else if (job.upload?.received) {
-          cloudStatus.textContent = "Video upload received successfully. AI analysis is not available yet.";
-          cloudResults.innerHTML = `<strong>Upload test successful</strong><br>Video size: ${formatBytes(job.upload.size_bytes)}<br>Movement frames received: ${job.upload.movement_frame_count ?? 0}<br><small>The temporary video was deleted. TrackNetV3 is not deployed, so no shuttle analysis was performed.</small>`;
-          cloudResults.style.display = "block";
-          recordMessage("Video reached the cloud successfully and its temporary copy was deleted. AI analysis is still pending TrackNetV3 deployment.");
-        } else {
+        } else if (job.status === "failed" || job.status === "cancelled") {
+          cloudStatus.textContent = `Cloud analysis ${job.status}: ${job.error || "No further details supplied."}`;
           recordMessage(`Cloud analysis ${job.status}: ${job.error || "No further details supplied."}`);
         }
+        activeAnalysisPolls.delete(jobId);
         return;
       }
-      window.setTimeout(poll, 5000);
+
+      nextDelay = 5000;
     } catch (error) {
-      cloudStatus.textContent = "Could not check analysis status: " + error.message + ". Retrying shortly…";
-      window.setTimeout(poll, 10000);
+      // A failed status request is not a failed analysis job. Keep the last confirmed state.
+      const reason = error.name === "AbortError" ? "status check timed out" : error.message;
+      cloudStatus.textContent = `Connection issue checking analysis (${reason}). Last confirmed: ${lastKnownStatus}${lastKnownProgress != null ? ` · ${lastKnownProgress}%` : ""}. Retrying automatically…`;
+      console.warn("Analysis status polling will retry:", error);
+      nextDelay = retryDelay;
+      retryDelay = Math.min(retryDelay * 2, 30000);
+    } finally {
+      window.clearTimeout(timeout);
     }
+
+    window.setTimeout(poll, nextDelay);
   };
-  window.setTimeout(poll, 2500);
+
+  window.setTimeout(poll, 1500);
 }
 
 function solveAnalyticsHomography(imagePoints, courtWidth, courtLength) {
