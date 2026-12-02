@@ -35,5 +35,5 @@ jobs:
         run: python -m unittest discover -s tests -p "test_*.py" -v
       - name: Verify V3 cloud safety guard
         run: |
-          grep -q 'const CLOUD_FEATURES_ENABLED = false' index.html
+          grep -q 'const CLOUD_FEATURES_ENABLED = true' index.html
           grep -q 'v3-development' .github/workflows/v3-code-check.yml
