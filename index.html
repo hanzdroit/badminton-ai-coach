@@ -1908,6 +1908,11 @@ async function pollAnalysisJob(base, jobId) {
             const visible = points.filter(p => p.visible && p.x > 0 && p.y > 0).length;
             cloudResults.innerHTML = `<strong>Analysis complete</strong><br>Video frames: ${data.video?.frame_count ?? "—"}<br>Shuttle points detected: ${visible}<br>Player movement frames: ${data.movement?.frameCount ?? 0}<br><small>TrackNet result files verified in Cloud Storage. Original source video is retained for testing.</small>`;
             cloudResults.style.display = "block";
+            const loadAnalysisButton = document.createElement("button");
+            loadAnalysisButton.type = "button";
+            loadAnalysisButton.textContent = "View Analysis";
+            loadAnalysisButton.addEventListener("click", () => document.getElementById("matchAnalyticsPanel").scrollIntoView({behavior:"smooth",block:"start"}));
+            cloudResults.appendChild(loadAnalysisButton);
             renderMatchAnalytics(data);
             if (Array.isArray(data.movement?.frames) && data.movement.frames.length) {
               drawPlayerHeatmap(data.movement.frames);
