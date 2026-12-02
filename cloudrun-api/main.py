@@ -299,6 +299,68 @@ def job_status(job_id: str):
             "upload":{"received":True,"size_bytes":job["size_bytes"],"movement_frame_count":job.get("movement_frame_count",0)}}
 
 
+@app.get("/api/v1/jobs/{job_id}/result")
+def job_result(job_id: str):
+    """Return verified TrackNet trajectory and recorded movement data for a completed match."""
+    job = read_job(job_id)
+    if job.get("status") != "completed":
+        raise HTTPException(409, "Analysis is not completed yet.")
+
+    output_uri = job.get("output_uri", "")
+    if not output_uri.startswith(f"gs://{BUCKET_NAME}/"):
+        raise HTTPException(500, "Job output location is invalid.")
+
+    output_prefix = output_uri.split(f"gs://{BUCKET_NAME}/", 1)[1].rstrip("/")
+    input_name = Path(job.get("input_uri", "").rsplit("/", 1)[-1]).stem
+    if not output_prefix or not input_name:
+        raise HTTPException(500, "Job input or output metadata is incomplete.")
+
+    trajectory_blob = bucket.blob(f"{output_prefix}/{input_name}_trajectory.json")
+    csv_blob = bucket.blob(f"{output_prefix}/{input_name}_ball.csv")
+    if not trajectory_blob.exists() or not csv_blob.exists():
+        raise HTTPException(404, "TrackNet result files are not available in Cloud Storage yet.")
+
+    try:
+        shuttle = json.loads(trajectory_blob.download_as_text())
+    except Exception as exc:
+        raise HTTPException(500, f"Could not read TrackNet trajectory JSON: {exc}")
+
+    if not isinstance(shuttle, dict) or not isinstance(shuttle.get("points"), list):
+        raise HTTPException(500, "TrackNet trajectory JSON has an invalid structure.")
+
+    movement = {}
+    movement_path = job.get("movement_path")
+    if movement_path:
+        movement_blob = bucket.blob(movement_path)
+        if movement_blob.exists():
+            try:
+                movement = json.loads(movement_blob.download_as_text())
+            except Exception:
+                movement = {}
+
+    job["result_verified"] = True
+    job["result_point_count"] = len(shuttle["points"])
+    job["result_uri"] = f"gs://{BUCKET_NAME}/{trajectory_blob.name}"
+    write_job(job)
+
+    return {
+        "job_id": job_id,
+        "video": {
+            "frame_count": shuttle.get("frame_count", 0),
+            "fps": shuttle.get("fps", 0),
+            "width": shuttle.get("video_width", 0),
+            "height": shuttle.get("video_height", 0)
+        },
+        "shuttle": shuttle,
+        "movement": movement,
+        "files": {
+            "trajectory_json": f"gs://{BUCKET_NAME}/{trajectory_blob.name}",
+            "ball_csv": f"gs://{BUCKET_NAME}/{csv_blob.name}"
+        },
+        "result_verified": True
+    }
+
+
 
 @app.post("/api/v1/ai-video-conversions")
 def create_ai_video_conversion(filename: str = Form("ai-detection.webm"),
