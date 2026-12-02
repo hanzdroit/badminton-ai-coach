@@ -1519,6 +1519,33 @@ async function createCloudSession() {
   return data;
 }
 
+async function viewCloudMatchResult(jobId) {
+  const status = document.getElementById("sessionStatus");
+  const results = document.getElementById("cloudResults");
+  try {
+    if (status) status.textContent = "Loading saved match analysis…";
+    const response = await fetch(CLOUD_API_BASE + "/api/v1/jobs/" + encodeURIComponent(jobId) + "/result", {
+      headers: cloudHeaders(), cache: "no-store"
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error("Could not load match results (HTTP " + response.status + "). " + detail.slice(0,180));
+    }
+    const data = await response.json();
+    results.innerHTML = "<strong>Saved match analysis</strong><br>Video frames: " + (data.video?.frame_count ?? "—") +
+      "<br>Shuttle points detected: " + ((data.shuttle?.points || []).filter(p => p.visible && p.x > 0 && p.y > 0).length) +
+      "<br>Player movement frames: " + (data.movement?.frameCount ?? 0) +
+      "<br><small>Results retrieved from Cloud Storage.</small>";
+    results.style.display = "block";
+    renderMatchAnalytics(data);
+    if (Array.isArray(data.movement?.frames) && data.movement.frames.length) drawPlayerHeatmap(data.movement.frames);
+    results.scrollIntoView({behavior:"smooth",block:"center"});
+    if (status) status.textContent = "Saved match results loaded.";
+  } catch (error) {
+    if (status) status.textContent = error.message || "Could not load saved match results.";
+  }
+}
+
 async function refreshMatchHistory() {
   if (!CLOUD_FEATURES_ENABLED) {
     const statusEl = document.getElementById("sessionStatus");
@@ -1543,10 +1570,30 @@ async function refreshMatchHistory() {
       heading.textContent = "Session " + session.session_id.slice(0,8) + " · " + (session.matches || []).length + " match(es)";
       section.appendChild(heading);
       (session.matches || []).forEach(match => {
+        const row = document.createElement("div");
+        row.style.cssText = "margin-top:10px;padding-top:9px;border-top:1px solid #294365";
         const line = document.createElement("div");
-        line.style.cssText = "margin-top:7px;font-size:12px";
+        line.style.cssText = "font-size:12px;line-height:1.5";
         line.textContent = (match.filename || "Match") + " — " + (match.status || "queued") + (match.result_verified ? " · results verified" : "");
-        section.appendChild(line);
+        row.appendChild(line);
+        if (match.job_id) {
+          const actions = document.createElement("div");
+          actions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:7px";
+          if (match.status === "completed") {
+            const view = document.createElement("button");
+            view.type = "button"; view.textContent = "View Results"; view.style.cssText = "width:auto;margin:0;padding:9px 12px";
+            view.addEventListener("click", () => viewCloudMatchResult(match.job_id));
+            actions.appendChild(view);
+            const download = document.createElement("a");
+            download.href = CLOUD_API_BASE + "/api/v1/jobs/" + encodeURIComponent(match.job_id) + "/video";
+            download.textContent = "Download Original Video";
+            download.download = "";
+            download.style.cssText = "display:inline-flex;align-items:center;padding:9px 12px;background:#304158;border-radius:8px;text-decoration:none;font-size:13px";
+            actions.appendChild(download);
+          }
+          row.appendChild(actions);
+        }
+        section.appendChild(row);
       });
       listEl.appendChild(section);
     });
