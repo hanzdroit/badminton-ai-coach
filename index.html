@@ -455,6 +455,13 @@ main > section.panel:last-of-type { grid-area:detection; }
     <option value="2">2 Players</option>
     <option value="4" selected>4 Players</option>
   </select>
+  <div id="playerNamesPanel" style="margin-top:12px">
+    <label for="playerName1">Player 1 name</label><input id="playerName1" type="text" maxlength="40" placeholder="Player 1" style="width:100%;padding:10px">
+    <label for="playerName2">Player 2 name</label><input id="playerName2" type="text" maxlength="40" placeholder="Player 2" style="width:100%;padding:10px">
+    <label for="playerName3" class="doubles-only">Player 3 name</label><input id="playerName3" class="doubles-only" type="text" maxlength="40" placeholder="Player 3" style="width:100%;padding:10px">
+    <label for="playerName4" class="doubles-only">Player 4 name</label><input id="playerName4" class="doubles-only" type="text" maxlength="40" placeholder="Player 4" style="width:100%;padding:10px">
+    <p class="calibration-help">Names are saved with each locally recorded match.</p>
+  </div>
 </section>
  
 <section class="panel" id="scoringPanel">
@@ -1587,6 +1594,7 @@ async function uploadExistingVideoForAnalysis(file) {
     pollAnalysisJob(CLOUD_API_BASE,data.job_id);
     await refreshMatchHistory();
   } catch(error) {
+    if (localMatchId) await updateLocalMatch(localMatchId, {uploadStatus:"failed", analysisStatus:"not_started", lastError:error.message || String(error)}).catch(()=>{});
     const detail = error.message || String(error);
     status.textContent = `Upload failed during: ${uploadStage}. ${detail}`;
   } finally { button.disabled = false; }
@@ -1614,6 +1622,13 @@ async function shareRecordedVideo() {
   }
 }
 document.getElementById("shareVideoBtn").addEventListener("click",shareRecordedVideo);
+
+function updatePlayerNameVisibility() {
+  const isDoubles = document.getElementById("maxPlayers").value === "4";
+  document.querySelectorAll(".doubles-only").forEach(el => { el.style.display = isDoubles ? "" : "none"; });
+}
+document.getElementById("maxPlayers").addEventListener("change", updatePlayerNameVisibility);
+updatePlayerNameVisibility();
 
 document.getElementById("uploadRecordedBtn").addEventListener("click",async()=>{
   if (!recordedVideoBlob || !recordedVideoBlob.size) return;
@@ -1719,6 +1734,7 @@ async function saveOriginalMatchLocally(blob, filename) {
       createdAt: new Date().toISOString(),
       matchType: document.getElementById("matchType").value,
       maxPlayers: Number(document.getElementById("maxPlayers").value),
+      playerNames: [1,2,3,4].slice(0, Number(document.getElementById("maxPlayers").value)).map(n => document.getElementById("playerName"+n).value.trim() || "Player "+n),
       sessionId: activeSessionId || null,
       uploadStatus: "not_uploaded",
       analysisStatus: "not_started"
@@ -1726,6 +1742,18 @@ async function saveOriginalMatchLocally(blob, filename) {
     tx.oncomplete = () => { db.close(); resolve(id); };
     tx.onerror = () => { db.close(); reject(tx.error || new Error("Could not save this match locally.")); };
     tx.onabort = () => { db.close(); reject(tx.error || new Error("Local match save was interrupted.")); };
+  });
+}
+
+async function updateLocalMatch(id, patch) {
+  const db = await openLocalMatchDB();
+  return new Promise((resolve,reject) => {
+    const tx=db.transaction(LOCAL_MATCH_STORE,"readwrite");
+    const store=tx.objectStore(LOCAL_MATCH_STORE);
+    const req=store.get(id);
+    req.onsuccess=()=>{ if(!req.result) return; store.put({...req.result,...patch}); };
+    tx.oncomplete=()=>{db.close(); refreshLocalMatchLibrary(); resolve();};
+    tx.onerror=()=>{db.close();reject(tx.error || new Error("Could not update local match record."));};
   });
 }
 
@@ -1768,7 +1796,7 @@ async function refreshLocalMatchLibrary() {
       const title = document.createElement("strong");
       title.textContent = match.filename;
       const meta = document.createElement("div");
-      meta.textContent = new Date(match.createdAt).toLocaleString() + " · " + formatBytes(match.size) + " · " + match.matchType;
+      meta.textContent = new Date(match.createdAt).toLocaleString() + " · " + formatBytes(match.size) + " · " + match.matchType + " · " + (match.playerNames || []).join(" / ") + " · " + (match.analysisStatus || "not_started");
       details.append(title, meta);
       const actions = document.createElement("div");
       const download = document.createElement("button");
@@ -1778,6 +1806,26 @@ async function refreshLocalMatchLibrary() {
         const a = document.createElement("a"); a.href = url; a.download = match.filename; a.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 60000);
       });
+      const upload = document.createElement("button");
+      upload.type = "button"; upload.textContent = match.uploadStatus === "uploaded" || match.uploadStatus === "processing" ? "Resume analysis" : "Upload & Analyse"; upload.style.width = "auto";
+      upload.disabled = uploadInProgress;
+      upload.addEventListener("click", async () => {
+        try {
+          upload.disabled = true;
+          cloudStatus.textContent = "Loading saved original video…";
+          const latest = (await getLocalMatches()).find(x => x.id === match.id);
+          if (!latest || !latest.blob) throw new Error("The saved video could not be found on this device.");
+          document.getElementById("matchType").value = latest.matchType || "doubles";
+          document.getElementById("maxPlayers").value = String(latest.maxPlayers || 4);
+          (latest.playerNames || []).forEach((name,index) => { const field=document.getElementById("playerName"+(index+1)); if(field) field.value=name; });
+          recordedVideoBlob = latest.blob;
+          lastUploadFilename = latest.filename;
+          await uploadVideoForAnalysis(latest.blob, latest.filename, latest.id);
+        } catch(error) {
+          status.textContent = "Could not upload saved match: " + error.message;
+          upload.disabled = false;
+        }
+      });
       const remove = document.createElement("button");
       remove.type = "button"; remove.textContent = "Delete"; remove.className = "danger"; remove.style.width = "auto";
       remove.addEventListener("click", async () => {
@@ -1785,7 +1833,7 @@ async function refreshLocalMatchLibrary() {
         await deleteLocalMatch(match.id);
         await refreshLocalMatchLibrary();
       });
-      actions.append(download, remove); item.append(details, actions); list.appendChild(item);
+      actions.append(download, upload, remove); item.append(details, actions); list.appendChild(item);
     });
   } catch (error) {
     status.textContent = "Local match storage unavailable: " + error.message;
@@ -1953,7 +2001,7 @@ function promptMePlayerSelection() {
   });
 }
 
-async function uploadVideoForAnalysis(blob, filename) {
+async function uploadVideoForAnalysis(blob, filename, localMatchId = null) {
   if (!CLOUD_FEATURES_ENABLED) {
     cloudStatus.textContent = "Recording is saved locally. Cloud upload is disabled during V3 code development.";
     cloudResults.style.display = "block";
@@ -1970,6 +2018,7 @@ async function uploadVideoForAnalysis(blob, filename) {
   if (uploadInProgress) return;
   uploadInProgress = true;
   lastUploadFilename = filename;
+  if (localMatchId) await updateLocalMatch(localMatchId, {uploadStatus:"uploading", analysisStatus:"queued"});
   retryUploadBtn.style.display = "none";
   const base = CLOUD_API_BASE;
   cloudResults.style.display = "block";
@@ -2021,7 +2070,8 @@ async function uploadVideoForAnalysis(blob, filename) {
     retryUploadBtn.style.display = "none";
     cloudResults.textContent = `Upload successful · ${formatBytes(blob.size)} video · Job ${result.job_id}. Cloud analysis is starting.`;
     recordMessage("Video and movement data uploaded directly to Cloud Storage. Cloud AI analysis has started.");
-    pollAnalysisJob(base, result.job_id);
+    if (localMatchId) await updateLocalMatch(localMatchId, {uploadStatus:"uploaded", analysisStatus:"processing", jobId:result.job_id, sessionId:activeSessionId});
+    pollAnalysisJob(base, result.job_id, localMatchId);
   } catch (error) {
     const detail = error.message || String(error);
     const stageMessage = `Failed during: ${uploadStage}. ${detail}`;
@@ -2066,7 +2116,7 @@ function addShareVideoDownload(base, jobId) {
 
 const activeAnalysisPolls = new Set();
 
-async function pollAnalysisJob(base, jobId) {
+async function pollAnalysisJob(base, jobId, localMatchId = null) {
   // Prevent duplicate polling loops for the same job.
   if (activeAnalysisPolls.has(jobId)) return;
   activeAnalysisPolls.add(jobId);
@@ -2096,6 +2146,7 @@ async function pollAnalysisJob(base, jobId) {
       retryDelay = 5000;
       lastKnownStatus = job.status;
       if (job.share_video_available) addShareVideoDownload(base, jobId);
+      if (localMatchId) await updateLocalMatch(localMatchId, {analysisStatus:job.status || "processing"});
       cloudStatus.textContent = job.status === "completed" ? "Analysis completed. Preparing your results…" : job.status === "failed" ? "Analysis could not be completed." : "Video uploaded successfully. Analysis is in progress…";
 
       if (["completed", "failed", "cancelled"].includes(job.status)) {
@@ -2122,6 +2173,7 @@ async function pollAnalysisJob(base, jobId) {
 
             const data = await resultResponse.json();
             completedResultLoaded = true;
+      if (localMatchId) await updateLocalMatch(localMatchId, {analysisStatus:"completed", completedAt:new Date().toISOString()});
             try { await refreshMatchHistory(); } catch (historyError) {
               console.warn("Match history refresh failed:", historyError);
             }
