@@ -1874,12 +1874,8 @@ async function pollAnalysisJob(base, jobId) {
 
       retryDelay = 5000;
       lastKnownStatus = job.status;
-      if (job.progress != null && Number.isFinite(Number(job.progress))) {
-        lastKnownProgress = Number(job.progress);
-      }
-
       if (job.share_video_available) addShareVideoDownload(base, jobId);
-      cloudStatus.textContent = `Cloud analysis: ${lastKnownStatus}${lastKnownProgress != null ? ` · ${lastKnownProgress}%` : ""}`;
+      cloudStatus.textContent = job.status === "completed" ? "Analysis completed. Preparing your results…" : job.status === "failed" ? "Analysis could not be completed." : "Video uploaded successfully. Analysis is in progress…";
 
       if (["completed", "failed", "cancelled"].includes(job.status)) {
         try { await refreshMatchHistory(); } catch (historyError) {
@@ -1940,7 +1936,7 @@ async function pollAnalysisJob(base, jobId) {
     } catch (error) {
       // A failed status request is not a failed analysis job. Keep the last confirmed state.
       const reason = error.name === "AbortError" ? "status check timed out" : error.message;
-      cloudStatus.textContent = `Connection issue checking analysis (${reason}). Last confirmed: ${lastKnownStatus}${lastKnownProgress != null ? ` · ${lastKnownProgress}%` : ""}. Retrying automatically…`;
+      cloudStatus.textContent = `Analysis is still running. A temporary connection issue occurred while checking its status (${reason}); checking again automatically…`;
       console.warn("Analysis status polling will retry:", error);
       nextDelay = retryDelay;
       retryDelay = Math.min(retryDelay * 2, 30000);
