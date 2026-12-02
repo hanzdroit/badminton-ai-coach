@@ -338,6 +338,83 @@ footer { border-top:1px solid rgba(114,180,255,.12); }
   .version-pill { font-size:11px; padding:5px 8px; }
 }
 
+
+/* V3j layout refinement: clearer hierarchy, calmer spacing, less visual density. */
+main {
+  width:min(100% - 40px,1120px);
+  margin:26px auto 42px;
+  display:grid;
+  grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);
+  grid-template-areas:
+    "setup history"
+    "upload live"
+    "advanced advanced"
+    "results results"
+    "analytics heatmap"
+    "detection detection";
+  gap:20px;
+  align-items:start;
+}
+#matchSetupPanel { grid-area:setup; }
+#matchHistoryPanel { grid-area:history; }
+#existingVideoPanel { grid-area:upload; }
+#liveRecordPanel { grid-area:live; }
+#advancedSettings { grid-area:advanced; }
+#recordingUploadPanel { grid-area:results; }
+#matchAnalyticsPanel { grid-area:analytics; }
+#heatmapPanel { grid-area:heatmap; }
+main > section.panel:last-of-type { grid-area:detection; }
+.panel {
+  padding:22px;
+  border-radius:18px;
+  box-shadow:0 8px 26px rgba(0,0,0,.12);
+}
+.panel h2 { font-size:16px; margin-bottom:12px; }
+.panel h3 { margin-top:16px; }
+.panel > p.calibration-help { max-width:72ch; }
+#matchSetupPanel label { margin-top:8px; }
+#matchSetupPanel select { margin-bottom:8px; }
+#matchHistoryPanel #matchHistoryList { max-height:260px; overflow:auto; padding-right:4px; }
+#liveRecordPanel .camera-wrap { min-height:260px; }
+#liveRecordPanel .camera-controls { display:grid; grid-template-columns:1fr 1fr; column-gap:12px; align-items:end; }
+#liveRecordPanel .camera-controls p { grid-column:1/-1; }
+#liveRecordPanel #cameraBtn, #liveRecordPanel #stopCameraBtn { width:calc(50% - 5px); display:inline-block; vertical-align:top; }
+#recordingUploadPanel #localBackupActions { margin-top:14px; }
+#recordingUploadPanel #localBackupActions button { width:auto; min-width:190px; margin-right:7px; }
+#matchAnalyticsPanel, #heatmapPanel { min-width:0; }
+#matchAnalyticsPanel .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#heatmapCanvas { max-height:500px; }
+#advancedSettings > div { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+#advancedSettings > div > section.panel { margin:0; padding:16px; }
+.quick-nav { padding-bottom:14px; }
+.quick-nav a { padding:7px 11px; }
+.status,.calibration-status { margin-top:12px; }
+@media (min-width:1000px) {
+  #liveRecordPanel .camera-wrap { min-height:320px; }
+}
+@media (max-width:820px) {
+  main {
+    width:min(100% - 24px,680px);
+    margin:16px auto 28px;
+    display:flex;
+    flex-direction:column;
+    gap:13px;
+  }
+  main > * { width:100%; }
+  .panel { padding:17px; border-radius:15px; }
+  #liveRecordPanel .camera-wrap { min-height:190px; }
+  #liveRecordPanel .camera-controls { display:block; }
+  #recordingUploadPanel #localBackupActions button { width:100%; margin-right:0; }
+  #advancedSettings > div { grid-template-columns:1fr; }
+}
+@media (max-width:440px) {
+  main { width:calc(100% - 16px); gap:10px; }
+  .panel { padding:14px; }
+  header h1 { font-size:17px; }
+  .quick-nav { gap:6px; }
+  .quick-nav a { font-size:11px; padding:7px 9px; }
+}
+
 </style>
 </head>
 
@@ -364,7 +441,7 @@ footer { border-top:1px solid rgba(114,180,255,.12); }
 
 <main>
 
-<section class="panel">
+<section class="panel" id="matchSetupPanel">
   <h2>Match Setup</h2>
 
   <label>Match Type</label>
@@ -396,8 +473,8 @@ footer { border-top:1px solid rgba(114,180,255,.12); }
   <p id="existingVideoStatus" class="calibration-help">Select a video to start analysis.</p>
 </section>
 
-<section class="panel">
-  <h2>2. Live Record</h2>
+<section class="panel" id="liveRecordPanel">
+  <h2>Live Recording</h2>
 
   <div class="camera-wrap">
     <div class="placeholder" id="placeholder">
@@ -503,8 +580,8 @@ footer { border-top:1px solid rgba(114,180,255,.12); }
   </div>
 </details>
 
-<section class="panel">
-  <h2>Recording & Upload Status</h2>
+<section class="panel" id="recordingUploadPanel">
+  <h2>Recording & Analysis</h2>
 
   <p style="font-size:13px;color:var(--muted);line-height:1.6">
     V1.8 records video from the phone camera and structured movement data in one session. Point the phone at a laptop screen for YouTube testing, or at the court for a real match. When the app is hosted with its analysis service,
