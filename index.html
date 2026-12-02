@@ -670,7 +670,7 @@ const shotAnalysisResults = document.getElementById("shotAnalysisResults");
 const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const coachingInsights = document.getElementById("coachingInsights");
-const APP_VERSION = "3h";
+const APP_VERSION = "3i";
 document.getElementById("appVersionLabel").textContent = "Version " + APP_VERSION;
 const CLOUD_FEATURES_ENABLED = true;
 let selectedCameraDeviceId = "";
@@ -1910,7 +1910,7 @@ async function pollAnalysisJob(base, jobId) {
             }
             const points = data.shuttle?.points || [];
             const visible = points.filter(p => p.visible && p.x > 0 && p.y > 0).length;
-            cloudResults.innerHTML = `<strong>Analysis complete</strong><br>Video frames: ${data.video?.frame_count ?? "—"}<br>Shuttle points detected: ${visible}<br>Player movement frames: ${data.movement?.frameCount ?? 0}<br><small>Raw camera video was deleted only after stored results were successfully verified.</small>`;
+            cloudResults.innerHTML = `<strong>Analysis complete</strong><br>Video frames: ${data.video?.frame_count ?? "—"}<br>Shuttle points detected: ${visible}<br>Player movement frames: ${data.movement?.frameCount ?? 0}<br><small>TrackNet result files verified in Cloud Storage. Original source video is retained for testing.</small>`;
             cloudResults.style.display = "block";
             renderMatchAnalytics(data);
             if (Array.isArray(data.movement?.frames) && data.movement.frames.length) {
