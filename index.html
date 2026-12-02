@@ -502,6 +502,18 @@ main > section.panel:last-of-type { grid-area:detection; }
   <h3 style="margin:16px 0 8px">Saved on this device</h3>
   <p class="calibration-help" id="localMatchStatus">Original match videos are saved here automatically when recording stops.</p>
   <div id="localMatchList" class="calibration-help"></div>
+  <div id="uploadQueuePanel" style="margin-top:14px;padding:13px;background:#081426;border:1px solid var(--border);border-radius:12px">
+    <h3 style="margin:0 0 7px">Upload Queue</h3>
+    <p class="calibration-help" style="margin:0 0 10px">Add saved matches or select several videos. Uploads run one at a time; each confirmed upload starts its own cloud analysis job.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button id="addQueueFilesBtn" type="button" class="secondary" style="width:auto;flex:1">Add Video Files</button>
+      <button id="startUploadQueueBtn" type="button" style="width:auto;flex:1">Start Queue</button>
+      <button id="pauseUploadQueueBtn" type="button" class="secondary" style="width:auto;flex:1">Pause Queue</button>
+    </div>
+    <input id="queueVideoFiles" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" multiple style="display:none">
+    <p id="uploadQueueStatus" class="calibration-help" style="margin:10px 0 0">Queue is ready. Add saved matches or video files to begin.</p>
+    <div id="uploadQueueList" class="calibration-help" style="margin-top:8px"></div>
+  </div>
 </section>
 
 <section class="panel" id="existingVideoPanel">
@@ -785,7 +797,7 @@ const shotAnalysisResults = document.getElementById("shotAnalysisResults");
 const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const coachingInsights = document.getElementById("coachingInsights");
-const APP_VERSION = "3n";
+const APP_VERSION = "3p";
 document.getElementById("appVersionLabel").textContent = "Version " + APP_VERSION;
 const CLOUD_FEATURES_ENABLED = true;
 let selectedCameraDeviceId = "";
@@ -1740,7 +1752,7 @@ function openLocalMatchDB() {
   });
 }
 
-async function saveOriginalMatchLocally(blob, filename) {
+async function saveOriginalMatchLocally(blob, filename, movementData = null, source = "camera") {
   if (!blob || !blob.size) throw new Error("There is no original match video to save.");
   const db = await openLocalMatchDB();
   return new Promise((resolve, reject) => {
@@ -1753,6 +1765,9 @@ async function saveOriginalMatchLocally(blob, filename) {
       maxPlayers: Number(document.getElementById("maxPlayers").value),
       playerNames: [1,2,3,4].slice(0, Number(document.getElementById("maxPlayers").value)).map(n => document.getElementById("playerName"+n).value.trim() || "Player "+n),
       sessionId: activeSessionId || null,
+      movementData: movementData || null,
+      source,
+      queueStatus: "not_queued",
       uploadStatus: "not_uploaded",
       analysisStatus: "not_started"
     });
@@ -1794,6 +1809,140 @@ async function deleteLocalMatch(id) {
   });
 }
 
+
+let uploadQueueRunning = false;
+let uploadQueuePauseRequested = false;
+
+async function addLocalMatchToUploadQueue(matchId) {
+  const match = (await getLocalMatches()).find(item => item.id === matchId);
+  if (!match || !match.blob) throw new Error("Saved match video is unavailable.");
+  if (match.uploadStatus === "uploaded" || match.uploadStatus === "processing") return;
+  await updateLocalMatch(matchId, {queueStatus:"queued", uploadStatus:"not_uploaded", analysisStatus:"queued", lastError:null});
+  await renderUploadQueue();
+  await refreshLocalMatchLibrary();
+}
+
+async function addSelectedFilesToLocalQueue(files) {
+  const selected = Array.from(files || []);
+  if (!selected.length) return;
+  const matchType = document.getElementById("matchType").value;
+  const maxPlayers = Number(document.getElementById("maxPlayers").value);
+  const playerNames = [1,2,3,4].slice(0,maxPlayers).map(n => document.getElementById("playerName"+n).value.trim() || "Player "+n);
+  const db = await openLocalMatchDB();
+  try {
+    await new Promise((resolve,reject) => {
+      const tx = db.transaction(LOCAL_MATCH_STORE,"readwrite");
+      const store = tx.objectStore(LOCAL_MATCH_STORE);
+      selected.forEach(file => {
+        if (!file.size || !/\.(mp4|webm|mov|m4v)$/i.test(file.name || "")) return;
+        const id = "match_" + Date.now() + "_" + Math.random().toString(36).slice(2,8);
+        store.put({
+          id, filename:file.name, blob:file, size:file.size, type:file.type || "application/octet-stream",
+          createdAt:new Date().toISOString(), matchType, maxPlayers, playerNames,
+          sessionId:activeSessionId || null, movementData:null, source:"upload",
+          queueStatus:"queued", uploadStatus:"not_uploaded", analysisStatus:"queued"
+        });
+      });
+      tx.oncomplete=resolve;
+      tx.onerror=()=>reject(tx.error || new Error("Could not save selected videos locally."));
+      tx.onabort=()=>reject(tx.error || new Error("Saving selected videos was interrupted."));
+    });
+  } finally { db.close(); }
+  await refreshLocalMatchLibrary();
+  await renderUploadQueue();
+}
+
+async function renderUploadQueue() {
+  const list = document.getElementById("uploadQueueList");
+  const status = document.getElementById("uploadQueueStatus");
+  if (!list || !status) return;
+  try {
+    const matches = await getLocalMatches();
+    const pending = matches.filter(item => ["queued","uploading","failed"].includes(item.queueStatus));
+    const uploaded = matches.filter(item => item.queueStatus === "uploaded").length;
+    status.textContent = uploadQueueRunning
+      ? "Queue running · " + pending.length + " pending · " + uploaded + " uploaded"
+      : pending.length + " pending · " + uploaded + " uploaded · Ready when you are";
+    list.innerHTML = "";
+    if (!pending.length) { list.textContent = "No pending uploads."; return; }
+    pending.slice().reverse().forEach(item => {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid #263d59";
+      const name = document.createElement("span");
+      name.textContent = item.filename + " · " + formatBytes(item.size);
+      const state = document.createElement("strong");
+      state.textContent = item.queueStatus === "uploading" ? "Uploading" : item.queueStatus === "failed" ? "Failed – retry available" : "Waiting";
+      row.append(name,state);
+      if (item.queueStatus === "failed" && item.lastError) {
+        const error = document.createElement("small");
+        error.style.cssText = "flex-basis:100%;color:#ffb4b4";
+        error.textContent = item.lastError;
+        row.appendChild(error);
+      }
+      list.appendChild(row);
+    });
+  } catch(error) { status.textContent = "Could not load upload queue: " + error.message; }
+}
+
+async function processUploadQueue(retryFailed = false) {
+  if (uploadQueueRunning) return;
+  uploadQueueRunning = true;
+  uploadQueuePauseRequested = false;
+  document.getElementById("startUploadQueueBtn").disabled = true;
+  document.getElementById("pauseUploadQueueBtn").disabled = false;
+  try {
+    if (!activeSessionId) await createCloudSession();
+    let matches = await getLocalMatches();
+    if (retryFailed) {
+      for (const item of matches.filter(x => x.queueStatus === "failed")) {
+        await updateLocalMatch(item.id,{queueStatus:"queued",uploadStatus:"not_uploaded",analysisStatus:"queued",lastError:null});
+      }
+    }
+    while (!uploadQueuePauseRequested) {
+      matches = await getLocalMatches();
+      const next = matches.filter(item => item.queueStatus === "queued" && item.blob).sort((a,b) => a.createdAt.localeCompare(b.createdAt))[0];
+      if (!next) break;
+      document.getElementById("matchType").value = next.matchType || "doubles";
+      document.getElementById("maxPlayers").value = String(next.maxPlayers || 4);
+      (next.playerNames || []).forEach((name,index) => {
+        const field = document.getElementById("playerName"+(index+1));
+        if (field) field.value = name;
+      });
+      recordedVideoBlob = next.blob;
+      lastUploadFilename = next.filename;
+      recordedFrames = Array.isArray(next.movementData?.frames) ? next.movementData.frames : [];
+      await uploadVideoForAnalysis(next.blob,next.filename,next.id);
+      const updated = (await getLocalMatches()).find(item => item.id === next.id);
+      if (updated?.queueStatus === "failed") break;
+      await renderUploadQueue();
+    }
+  } catch(error) {
+    document.getElementById("uploadQueueStatus").textContent = "Queue paused: " + error.message;
+  } finally {
+    uploadQueueRunning = false;
+    document.getElementById("startUploadQueueBtn").disabled = false;
+    document.getElementById("pauseUploadQueueBtn").disabled = true;
+    await renderUploadQueue();
+    await refreshLocalMatchLibrary();
+  }
+}
+
+document.getElementById("addQueueFilesBtn").addEventListener("click",() => document.getElementById("queueVideoFiles").click());
+document.getElementById("queueVideoFiles").addEventListener("change",async event => {
+  try {
+    await addSelectedFilesToLocalQueue(event.target.files);
+    event.target.value = "";
+  } catch(error) {
+    document.getElementById("uploadQueueStatus").textContent = "Could not add files: " + error.message;
+  }
+});
+document.getElementById("startUploadQueueBtn").addEventListener("click",() => processUploadQueue(false));
+document.getElementById("pauseUploadQueueBtn").addEventListener("click",() => {
+  uploadQueuePauseRequested = true;
+  document.getElementById("uploadQueueStatus").textContent = "Pause requested. The current video will finish its current upload attempt.";
+});
+document.getElementById("pauseUploadQueueBtn").disabled = true;
+
 async function refreshLocalMatchLibrary() {
   const list = document.getElementById("localMatchList");
   const status = document.getElementById("localMatchStatus");
@@ -1824,23 +1973,17 @@ async function refreshLocalMatchLibrary() {
         window.setTimeout(() => URL.revokeObjectURL(url), 60000);
       });
       const upload = document.createElement("button");
-      upload.type = "button"; upload.textContent = match.uploadStatus === "uploaded" || match.uploadStatus === "processing" ? "Resume analysis" : "Upload & Analyse"; upload.style.width = "auto";
+      upload.type = "button";
+      upload.textContent = match.queueStatus === "queued" ? "In Queue" : (match.queueStatus === "uploaded" || match.uploadStatus === "uploaded" || match.uploadStatus === "processing" ? "Uploaded" : "Add to Queue");
+      upload.style.width = "auto";
+      upload.disabled = ["queued","uploading","uploaded"].includes(match.queueStatus) || match.uploadStatus === "processing";
       upload.disabled = uploadInProgress;
       upload.addEventListener("click", async () => {
         try {
-          upload.disabled = true;
-          cloudStatus.textContent = "Loading saved original video…";
-          const latest = (await getLocalMatches()).find(x => x.id === match.id);
-          if (!latest || !latest.blob) throw new Error("The saved video could not be found on this device.");
-          document.getElementById("matchType").value = latest.matchType || "doubles";
-          document.getElementById("maxPlayers").value = String(latest.maxPlayers || 4);
-          (latest.playerNames || []).forEach((name,index) => { const field=document.getElementById("playerName"+(index+1)); if(field) field.value=name; });
-          recordedVideoBlob = latest.blob;
-          lastUploadFilename = latest.filename;
-          await uploadVideoForAnalysis(latest.blob, latest.filename, latest.id);
+          await addLocalMatchToUploadQueue(match.id);
+          status.textContent = "Match added to the upload queue.";
         } catch(error) {
-          status.textContent = "Could not upload saved match: " + error.message;
-          upload.disabled = false;
+          status.textContent = "Could not queue match: " + error.message;
         }
       });
       if (match.analysisData) {
@@ -2100,8 +2243,12 @@ async function uploadVideoForAnalysis(blob, filename, localMatchId = null) {
   recordMessage(`Recording saved in browser memory (${formatBytes(blob.size)}). Preparing direct cloud upload…`);
 
   let uploadStage = "Creating cloud session";
+  let localRecord = null;
   try {
-    if (localMatchId) await updateLocalMatch(localMatchId, {uploadStatus:"uploading", analysisStatus:"queued"});
+    if (localMatchId) {
+      localRecord = (await getLocalMatches()).find(item => item.id === localMatchId) || null;
+      await updateLocalMatch(localMatchId, {uploadStatus:"uploading", analysisStatus:"queued", queueStatus:"uploading", lastError:null});
+    }
     if (!activeSessionId) await createCloudSession();
     uploadStage = "Checking Cloud API health";
     const health = await getCloudHealth();
@@ -2115,7 +2262,7 @@ async function uploadVideoForAnalysis(blob, filename, localMatchId = null) {
     initForm.append("content_type", blob.type || "application/octet-stream");
     initForm.append("match_type", document.getElementById("matchType").value);
     initForm.append("max_players", document.getElementById("maxPlayers").value);
-    initForm.append("source", "camera");
+    initForm.append("source", localRecord?.source || "camera");
     if (mePlayerId) initForm.append("me_player_id", mePlayerId);
     initForm.append("origin", window.location.origin);
 
@@ -2129,7 +2276,11 @@ async function uploadVideoForAnalysis(blob, filename, localMatchId = null) {
 
     uploadStage = "Uploading video to Google Cloud Storage";
     await uploadBlobInChunks(initData.upload_url, blob, "Uploading video directly to Cloud Storage");
-    const movementBlob = new Blob([JSON.stringify(buildMovementOutput())], {type:"application/json"});
+    const movementPayload = localRecord?.movementData || {
+      app:"Badminton AI Coach", version:APP_VERSION, dataType:"video_only_analysis",
+      frameCount:0, frames:[], source:"uploaded_video"
+    };
+    const movementBlob = new Blob([JSON.stringify(movementPayload)], {type:"application/json"});
     uploadStage = "Uploading movement JSON to Google Cloud Storage";
     await uploadBlobInChunks(initData.movement_upload_url, movementBlob, "Uploading movement data directly to Cloud Storage");
 
@@ -2144,10 +2295,11 @@ async function uploadVideoForAnalysis(blob, filename, localMatchId = null) {
     retryUploadBtn.style.display = "none";
     cloudResults.textContent = `Upload successful · ${formatBytes(blob.size)} video · Job ${result.job_id}. Cloud analysis is starting.`;
     recordMessage("Video and movement data uploaded directly to Cloud Storage. Cloud AI analysis has started.");
-    if (localMatchId) await updateLocalMatch(localMatchId, {uploadStatus:"uploaded", analysisStatus:"processing", jobId:result.job_id, sessionId:activeSessionId});
+    if (localMatchId) await updateLocalMatch(localMatchId, {uploadStatus:"uploaded", analysisStatus:"processing", queueStatus:"uploaded", jobId:result.job_id, sessionId:activeSessionId});
     pollAnalysisJob(base, result.job_id, localMatchId);
   } catch (error) {
     const detail = error.message || String(error);
+    if (localMatchId) await updateLocalMatch(localMatchId, {uploadStatus:"failed", analysisStatus:"not_started", queueStatus:"failed", lastError:detail}).catch(()=>{});
     const stageMessage = `Failed during: ${uploadStage}. ${detail}`;
     cloudStatus.textContent = "Upload failed: " + stageMessage;
     cloudResults.textContent = `Your recording remains in this browser session (${formatBytes(blob.size)}). ${stageMessage} The cloud upload or job start was not confirmed. You can save a local backup or retry while this page remains open.`;
@@ -3362,7 +3514,7 @@ startRecordBtn.addEventListener("click", async () => {
         document.getElementById("uploadRecordedBtn").disabled = !recordedVideoBlob.size;
         await annotatedRecordingReady;
         try {
-          lastSavedLocalMatchId = await saveOriginalMatchLocally(recordedVideoBlob, lastUploadFilename);
+          lastSavedLocalMatchId = await saveOriginalMatchLocally(recordedVideoBlob, lastUploadFilename, buildMovementOutput(), "camera");
           await refreshLocalMatchLibrary();
           cloudStatus.textContent = "Original video automatically saved on this device. Upload for AI analysis when ready.";
         } catch (saveError) {
@@ -3598,6 +3750,8 @@ heatmapPlayerSelect.addEventListener("change", () => { if (recordedFrames.length
 updateCalibrationUI();
 shuttleState.textContent = shuttleEnabled.checked ? "ON" : "OFF";
 resetShuttleDetector();
+renderUploadQueue();
+refreshLocalMatchLibrary();
 
 // Manual server selection controls the gold ground ring.
 serverSelect.addEventListener("change", () => {
