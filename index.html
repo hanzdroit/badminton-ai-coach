@@ -793,6 +793,7 @@ let activeSessionId = localStorage.getItem("badmintonActiveSessionId") || null;
 // Set this to the separately deployed badminton-cloud-api-v3 URL before enabling cloud features.
 const CLOUD_API_BASE = "https://badminton-cloud-api-v3-330288568190.asia-southeast1.run.app";
 let lastUploadFilename = "";
+let lastSavedLocalMatchId = null;
 let uploadInProgress = false;
 let mePlayerId = null;
 let meSelectionResolver = null;
@@ -1649,7 +1650,7 @@ syncScoreSideNames();
 document.getElementById("uploadRecordedBtn").addEventListener("click",async()=>{
   if (!recordedVideoBlob || !recordedVideoBlob.size) return;
   await promptMePlayerSelection();
-  await uploadVideoForAnalysis(recordedVideoBlob,lastUploadFilename);
+  await uploadVideoForAnalysis(recordedVideoBlob,lastUploadFilename,lastSavedLocalMatchId);
 });
 
 
@@ -3294,7 +3295,7 @@ startRecordBtn.addEventListener("click", async () => {
         document.getElementById("uploadRecordedBtn").disabled = !recordedVideoBlob.size;
         await annotatedRecordingReady;
         try {
-          await saveOriginalMatchLocally(recordedVideoBlob, lastUploadFilename);
+          lastSavedLocalMatchId = await saveOriginalMatchLocally(recordedVideoBlob, lastUploadFilename);
           await refreshLocalMatchLibrary();
           cloudStatus.textContent = "Original video automatically saved on this device. Upload for AI analysis when ready.";
         } catch (saveError) {
