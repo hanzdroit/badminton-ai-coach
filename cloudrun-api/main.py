@@ -299,6 +299,41 @@ def job_status(job_id: str):
             "upload":{"received":True,"size_bytes":job["size_bytes"],"movement_frame_count":job.get("movement_frame_count",0)}}
 
 
+@app.get("/api/v1/jobs/{job_id}/video")
+def download_original_video(job_id: str):
+    """Stream the retained original match video as a browser download."""
+    job = read_job(job_id)
+    input_uri = job.get("input_uri", "")
+    prefix = f"gs://{BUCKET_NAME}/"
+    if not input_uri.startswith(prefix):
+        raise HTTPException(404, "Original video location is unavailable.")
+    object_name = input_uri[len(prefix):]
+    video_blob = bucket.blob(object_name)
+    if not video_blob.exists():
+        raise HTTPException(404, "Original video is no longer available in Cloud Storage.")
+    video_blob.reload()
+    filename = Path(job.get("filename") or Path(object_name).name).name
+    content_type = video_blob.content_type or "application/octet-stream"
+
+    def stream_video():
+        with video_blob.open("rb") as source:
+            while True:
+                chunk = source.read(1024 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+
+    return StreamingResponse(
+        stream_video(),
+        media_type=content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Length": str(video_blob.size or 0),
+            "Cache-Control": "private, no-store"
+        }
+    )
+
+
 @app.get("/api/v1/jobs/{job_id}/result")
 def job_result(job_id: str):
     """Return verified TrackNet trajectory and recorded movement data for a completed match."""
