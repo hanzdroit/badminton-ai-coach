@@ -687,6 +687,7 @@ main > section.panel:last-of-type { grid-area:detection; }
     <div class="stat"><strong id="analyticsSmashSpeed">—</strong><span>Possible smash speed</span></div>
   </div>
   <p id="analyticsStatus" class="calibration-help">Match analytics will appear after an AI analysis result is loaded.</p>
+  <button id="exportAnalyticsPdfBtn" type="button" class="secondary">Print / Save Analytics as PDF</button>
   <h3>Player Movement Summary</h3>
   <div id="playerMovementSummary" class="calibration-help">No player movement data yet.</div>
   <h3>Rally Segments</h3>
@@ -1842,6 +1843,29 @@ async function refreshLocalMatchLibrary() {
         }
       });
       if (match.analysisData) {
+        const viewAnalysis = document.createElement("button");
+        viewAnalysis.type="button"; viewAnalysis.textContent="View Analysis"; viewAnalysis.style.width="auto";
+        viewAnalysis.addEventListener("click",()=>{
+          renderMatchAnalytics(match.analysisData);
+          if (Array.isArray(match.analysisData.movement?.frames)) drawPlayerHeatmap(match.analysisData.movement.frames);
+          document.getElementById("matchAnalyticsPanel").scrollIntoView({behavior:"smooth",block:"start"});
+        });
+        const heatmapPng = document.createElement("button");
+        heatmapPng.type="button"; heatmapPng.textContent="Save Heatmap PNG"; heatmapPng.style.width="auto";
+        heatmapPng.addEventListener("click",async()=>{
+          const frames=match.analysisData.movement?.frames || [];
+          if(!frames.length){status.textContent="This analysis has no player movement frames for a heatmap.";return;}
+          heatmapPlayerSelect.value="all";
+          drawPlayerHeatmap(frames);
+          if(!heatmapCanvas.dataset.hasPoints){status.textContent="No calibrated player positions were found for this heatmap.";return;}
+          const imageData=heatmapCanvas.toDataURL("image/png");
+          await updateLocalMatch(match.id,{heatmapPngDataUrl:imageData});
+          const a=document.createElement("a");a.href=imageData;a.download=(match.filename||"match").replace(/\.[^.]+$/,"")+"_heatmap_all.png";a.click();
+          status.textContent="Heatmap saved with this match and downloaded as PNG.";
+        });
+        actions.append(viewAnalysis,heatmapPng);
+      }
+      if (match.analysisData) {
         const exportJson = document.createElement("button");
         exportJson.type = "button"; exportJson.textContent = "Export Analysis JSON"; exportJson.style.width = "auto";
         exportJson.addEventListener("click", () => {
@@ -2285,6 +2309,12 @@ function solveAnalyticsHomography(imagePoints, courtWidth, courtLength) {
   }
   return matrix.map(row=>row[8]);
 }
+
+document.getElementById("exportAnalyticsPdfBtn").addEventListener("click",()=>{
+  const panel=document.getElementById("matchAnalyticsPanel");
+  panel.scrollIntoView({behavior:"smooth",block:"start"});
+  window.setTimeout(()=>window.print(),250);
+});
 
 function renderMatchAnalytics(data) {
   const movement=data.movement || {};
@@ -3432,9 +3462,11 @@ function drawPlayerHeatmap(sourceFrames = recordedFrames) {
     }
   }
   if (!points.length) {
+    heatmapCanvas.dataset.hasPoints = "";
     heatmapStatus.textContent = "No calibrated player positions found. Keep the camera fixed, complete the four-corner court calibration, and record again.";
     return;
   }
+  heatmapCanvas.dataset.hasPoints = "1";
   const hctx = heatmapCanvas.getContext("2d");
   const w = heatmapCanvas.width, h = heatmapCanvas.height;
   hctx.clearRect(0,0,w,h);
