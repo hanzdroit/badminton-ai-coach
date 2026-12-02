@@ -15,9 +15,11 @@ class V3ReleaseContractTests(unittest.TestCase):
         cls.worker_build = (ROOT / "cloudbuild-tracknet-v3.yaml").read_text(encoding="utf-8")
         cls.runbook = (ROOT / "V3_RELEASE_RUNBOOK.md").read_text(encoding="utf-8")
 
-    def test_v3n_cloud_calls_remain_gated_until_api_release(self):
+    def test_v3n_cloud_calls_enabled_for_controlled_integration_test(self):
         self.assertRegex(self.frontend, r'const APP_VERSION = "3n"\s*;')
-        self.assertRegex(self.frontend, r"const CLOUD_FEATURES_ENABLED = false\s*;")
+        self.assertRegex(self.frontend, r"const CLOUD_FEATURES_ENABLED = true\s*;")
+        self.assertIn("/api/v1/uploads", self.frontend)
+        self.assertIn("badminton-cloud-api-v3-330288568190.asia-southeast1.run.app", self.frontend)
 
     def test_v3_frontend_cannot_fall_back_to_v2_api(self):
         match = re.search(r'const CLOUD_API_BASE = "([^"]+)"', self.frontend)
