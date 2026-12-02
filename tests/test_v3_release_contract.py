@@ -20,11 +20,18 @@ class V3ReleaseContractTests(unittest.TestCase):
         self.assertRegex(self.frontend, r"const CLOUD_FEATURES_ENABLED = true\s*;")
         self.assertIn("/api/v1/uploads", self.frontend)
         self.assertIn("badminton-cloud-api-v3-330288568190.asia-southeast1.run.app", self.frontend)
-        self.assertIn('textContent = "Version 3p"', self.frontend)
+        self.assertIn('textContent = "Version 3q"', self.frontend)
         self.assertIn("processUploadQueue", self.frontend)
         self.assertIn("queueStatus", self.frontend)
         self.assertIn("movementData: movementData || null", self.frontend)
         self.assertIn('multiple style="display:none"', self.frontend)
+
+    def test_v3q_match_history_actions_are_present(self):
+        self.assertIn("View Results", self.frontend)
+        self.assertIn("Download Original Video", self.frontend)
+        self.assertIn("viewCloudMatchResult", self.frontend)
+        self.assertIn('@app.get("/api/v1/jobs/{job_id}/video")', self.api)
+        self.assertIn("def download_original_video(job_id: str):", self.api)
 
     def test_v3_frontend_cannot_fall_back_to_v2_api(self):
         match = re.search(r'const CLOUD_API_BASE = "([^"]+)"', self.frontend)
