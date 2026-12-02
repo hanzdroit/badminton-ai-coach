@@ -745,7 +745,7 @@ const shotAnalysisResults = document.getElementById("shotAnalysisResults");
 const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const coachingInsights = document.getElementById("coachingInsights");
-const APP_VERSION = "3j";
+const APP_VERSION = "3n";
 document.getElementById("appVersionLabel").textContent = "Version " + APP_VERSION;
 const CLOUD_FEATURES_ENABLED = true;
 let selectedCameraDeviceId = "";
@@ -778,42 +778,8 @@ let activeInputMode = "camera";
 let cameraRunning = false;
 let isRecording = false;
 let animationId = null;
-let recordingWakeLock = null;
-
-async function keepScreenAwake() {
-  if (!isRecording || !("wakeLock" in navigator)) return false;
-  try {
-    if (recordingWakeLock && !recordingWakeLock.released) return true;
-    recordingWakeLock = await navigator.wakeLock.request("screen");
-    recordingWakeLock.addEventListener("release", () => {
-      recordingWakeLock = null;
-    }, { once: true });
-    return true;
-  } catch (error) {
-    console.warn("Screen Wake Lock unavailable:", error);
-    return false;
-  }
-}
-
-async function releaseRecordingWakeLock() {
-  if (!recordingWakeLock) return;
-  const lock = recordingWakeLock;
-  recordingWakeLock = null;
-  try { await lock.release(); } catch (error) {
-    console.warn("Could not release screen wake lock:", error);
-  }
-}
-
-async function restoreRecordingWakeLock() {
-  if (document.visibilityState === "visible" && isRecording) {
-    const restored = await keepScreenAwake();
-    if (restored) cameraCapabilityStatus.textContent = "Screen stay-awake is active during recording.";
-  }
-}
-
-document.addEventListener("visibilitychange", restoreRecordingWakeLock);
-window.addEventListener("pageshow", restoreRecordingWakeLock);
-window.addEventListener("focus", restoreRecordingWakeLock);
+// V3n: do not request a Screen Wake Lock. The phone may lock naturally
+// according to the user's device settings; advise keeping the app visible.
 
 let lastDetectionTime = 0;
 let detectionFPS = 0;
@@ -2282,8 +2248,8 @@ async function refreshCameraCapabilities() {
       Math.abs(value-currentZoom) < Math.abs(best-currentZoom) ? value : best, values[0]));
     cameraZoomSelect.disabled = values.length < 2;
     cameraCapabilityStatus.textContent = zoom.min <= 0.6
-      ? "This camera exposes a zoom range that includes 0.6x. Select 0.6x to test the available wide view."
-      : "Native zoom range: " + zoom.min.toFixed(1) + "x–" + zoom.max.toFixed(1) + "x. For a true 0.6x view, select a separately exposed ultrawide camera above if available.";
+      ? "This camera exposes a zoom range that includes 0.6x. Select 0.6x to test it. If your phone provides a separate ultrawide lens, select that lens for its true 0.6x field of view."
+      : "Native zoom range: " + zoom.min.toFixed(1) + "x–" + zoom.max.toFixed(1) + "x. A true 0.6x view requires the separately exposed ultrawide lens; the zoom slider alone may be digital zoom.";
   } else {
     cameraZoomSelect.disabled = true;
     cameraZoomSelect.innerHTML = "<option value=\"\">Native camera zoom unavailable</option>";
@@ -2317,7 +2283,7 @@ cameraZoomSelect.addEventListener("change", async () => {
     const appliedZoom = track.getSettings?.().zoom;
     cameraCapabilityStatus.textContent = Number.isFinite(appliedZoom)
       ? "Camera zoom confirmed at " + appliedZoom.toFixed(1) + "x."
-      : "The browser accepted the zoom request but did not report the applied value. Check the preview before recording.";
+      : "The browser accepted the zoom request but did not report the applied value. Check the preview; 0.6x is only available if the camera exposes it or the ultrawide lens is selected.";
   } catch (error) {
     cameraCapabilityStatus.textContent = "This camera/browser rejected that zoom setting: " + error.message;
   }
@@ -2925,12 +2891,7 @@ startRecordBtn.addEventListener("click", async () => {
   sessionStart = performance.now();
   lastSavedFrame = 0;
   isRecording = true;
-  const wakeLockAcquired = await keepScreenAwake();
-  if (!wakeLockAcquired) {
-    cameraCapabilityStatus.textContent = "Screen stay-awake is unavailable in this browser. Keep the phone plugged in and set Screen timeout to the longest option during recording.";
-  } else {
-    cameraCapabilityStatus.textContent = "Screen will stay awake while recording. Keep this page open.";
-  }
+  cameraCapabilityStatus.textContent = "Recording is active. This app does not lock or keep your phone awake; set your preferred screen timeout on the device.";
   cameraBtn.textContent = "Stop Recording";
   cameraBtn.classList.add("danger");
 
@@ -2943,11 +2904,11 @@ startRecordBtn.addEventListener("click", async () => {
       mediaRecorder.onstop = async () => {
         const type = mediaRecorder.mimeType || "video/webm";
         recordedVideoBlob = new Blob(recordedVideoChunks, { type });
+        const extension = type.includes("mp4") ? "mp4" : "webm";
+        lastUploadFilename = `badminton_match_${Date.now()}.${extension}`;
         document.getElementById("uploadRecordedBtn").disabled = !recordedVideoBlob.size;
         await annotatedRecordingReady;
         autoSaveOriginalRecording();
-        const extension = type.includes("mp4") ? "mp4" : "webm";
-        lastUploadFilename = `badminton_match_${Date.now()}.${extension}`;
         cloudResults.style.display = "block";
         cloudResults.textContent = `Video captured: ${formatBytes(recordedVideoBlob.size)} · ${recordedFrames.length} movement frames. Choose your player before upload.`;
         cameraBtn.textContent = "Start Recording";
@@ -2984,7 +2945,6 @@ stopRecordBtn.addEventListener("click", () => {
   if (!isRecording) return;
 
   isRecording = false;
-  releaseRecordingWakeLock();
   cameraBtn.textContent = "Finalising Recording…";
   cameraBtn.disabled = true;
   cameraBtn.classList.remove("danger");
