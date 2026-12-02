@@ -590,14 +590,12 @@ main > section.panel:last-of-type { grid-area:detection; }
   <p class="calibration-help" id="cloudStatus">Connecting to analysis service automatically…</p>
   <div id="cloudResults" class="calibration-help" style="display:none;margin-top:10px;padding:12px;background:#081426;border-radius:9px"></div>
   <button id="retryUploadBtn" type="button" class="secondary" style="display:none;margin-top:10px">Retry cloud upload</button>
-  <div id="localBackupActions" style="display:block;margin-top:10px;padding:12px;background:#081426;border:1px solid var(--border);border-radius:9px">
-    <strong>Save a local backup</strong>
-    <p class="calibration-help">You can save a local copy of your recording and movement data at any time after recording.</p>
-    <button id="saveVideoBtn" type="button" disabled>Download Original Video</button>
-    <button id="shareVideoBtn" type="button" class="secondary" disabled>Share Video (WhatsApp / Other Apps)</button>
-    <button id="saveMovementBtn" type="button" class="secondary" disabled>Save Movement JSON to Device</button>
-    <button id="saveAnnotatedBtn" type="button" class="secondary" disabled>Save AI Detection Video to Device</button>
-    <p id="localBackupStatus" class="calibration-help" style="margin:8px 0 0">Save options will become available after you finish a recording.</p>
+  <div id="localBackupActions" hidden aria-hidden="true">
+    <button id="saveVideoBtn" type="button" disabled></button>
+    <button id="shareVideoBtn" type="button" disabled></button>
+    <button id="saveMovementBtn" type="button" disabled></button>
+    <button id="saveAnnotatedBtn" type="button" disabled></button>
+    <p id="localBackupStatus"></p>
   </div>
   <div id="meSelectionPanel" style="display:none;margin-top:14px;padding:14px;background:#081426;border:1px solid var(--border);border-radius:10px">
     <h2 style="margin-bottom:6px">Which one is you?</h2>
@@ -1660,6 +1658,20 @@ async function uploadBlobInChunks(uploadUrl, blob, label, progressTarget = cloud
     }
     progressTarget.textContent = `${label}… ${Math.min(100, Math.round(offset / blob.size * 100))}% (${formatBytes(offset)} / ${formatBytes(blob.size)})`;
   }
+}
+
+function autoSaveOriginalRecording() {
+  if (!recordedVideoBlob || !recordedVideoBlob.size) return false;
+  const url = URL.createObjectURL(recordedVideoBlob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = lastUploadFilename || `badminton_match_${Date.now()}.${recordedVideoBlob.type.includes("mp4") ? "mp4" : "webm"}`;
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return true;
 }
 
 function startAnnotatedRecording() {
@@ -2931,23 +2943,17 @@ startRecordBtn.addEventListener("click", async () => {
       mediaRecorder.onstop = async () => {
         const type = mediaRecorder.mimeType || "video/webm";
         recordedVideoBlob = new Blob(recordedVideoChunks, { type });
-        document.getElementById("saveVideoBtn").disabled = !recordedVideoBlob.size;
-        document.getElementById("shareVideoBtn").disabled = !recordedVideoBlob.size;
         document.getElementById("uploadRecordedBtn").disabled = !recordedVideoBlob.size;
-        document.getElementById("saveMovementBtn").disabled = recordedFrames.length === 0;
         await annotatedRecordingReady;
-        saveAnnotatedBtn.disabled = !annotatedVideoBlob || !annotatedVideoBlob.size;
-        if (annotatedVideoBlob && annotatedVideoBlob.size) {
-          localBackupStatus.textContent = "Your recording is ready. Choose the original video, AI detection video or movement JSON to download.";
-        }
+        autoSaveOriginalRecording();
         const extension = type.includes("mp4") ? "mp4" : "webm";
         lastUploadFilename = `badminton_match_${Date.now()}.${extension}`;
         cloudResults.style.display = "block";
         cloudResults.textContent = `Video captured: ${formatBytes(recordedVideoBlob.size)} · ${recordedFrames.length} movement frames. Choose your player before upload.`;
         cameraBtn.textContent = "Start Recording";
         cameraBtn.classList.remove("danger");
-        cloudStatus.textContent = "Recording ready. Download it or choose Upload & Analyse Recording.";
-        recordMessage("Recording stopped. Choose Download or Upload & Analyse.");
+        cloudStatus.textContent = "Recording ready. Original video was saved to your device Downloads. Choose Upload & Analyse Recording when ready.";
+        recordMessage("Recording stopped. Original video download started automatically. Upload for AI analysis when ready.");
       };
       mediaRecorder.start(2000);
       startAnnotatedRecording();
