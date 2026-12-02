@@ -212,7 +212,7 @@ def complete_upload(job_id: str):
         raise HTTPException(400,"Movement JSON must contain a frames array.")
     if len(movement.get("frames",[])) > 1000000:
         raise HTTPException(413,"Movement JSON contains too many frames.")
-    if movement.get("version") not in (None,"3a","3b","3c","3d","3e","3f","3g","3h","3i","3.0-dev","2.9b"):
+    if movement.get("version") not in (None,"3a","3b","3c","3d","3e","3f","3g","3h","3i","3j","3.0-dev","2.9b"):
         raise HTTPException(400,"Unsupported movement data version.")
     job["app_version"] = movement.get("version","unknown")
     job["movement_frame_count"] = int(movement.get("frameCount",len(movement["frames"])) or 0)
@@ -264,8 +264,8 @@ def job_status(job_id: str):
     if not op_response.ok: raise HTTPException(502, f"Could not read Cloud Run operation: {op_response.text[:800]}")
     op = op_response.json()
     if not op.get("done"):
-        job["status"]="processing"; job["progress"]=50; write_job(job)
-        return {"job_id":job_id,"status":"processing","progress":50}
+        job["status"]="processing"; write_job(job)
+        return {"job_id":job_id,"status":"processing"}
     if op.get("error"):
         job["status"]="failed"; job["error"]=op["error"].get("message","Cloud Run execution failed.")
         write_job(job)
@@ -287,7 +287,7 @@ def job_status(job_id: str):
     elif succeeded:
         job["status"]="completed"; job["progress"]=100; job["execution_name"]=execution_name
     else:
-        job["status"]="processing"; job["progress"]=75
+        job["status"]="processing"
     write_job(job)
     if job.get("session_id"):
         update_session_match(job["session_id"], {"job_id":job_id,"filename":job.get("filename"),"status":job["status"],"size_bytes":job.get("size_bytes",0),"match_type":job.get("match_type"),"max_players":job.get("max_players"),"result_verified":job.get("result_verified",False),"error":job.get("error")})
