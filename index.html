@@ -1850,6 +1850,18 @@ async function refreshLocalMatchLibrary() {
           if (Array.isArray(match.analysisData.movement?.frames)) drawPlayerHeatmap(match.analysisData.movement.frames);
           document.getElementById("matchAnalyticsPanel").scrollIntoView({behavior:"smooth",block:"start"});
         });
+        const savedHeatmapSelect = document.createElement("select");
+        savedHeatmapSelect.style.width="auto";
+        ["all","P1","P2","P3","P4"].forEach(player=>{const option=document.createElement("option");option.value=player;option.textContent=player==="all"?"All players":player;savedHeatmapSelect.appendChild(option);});
+        const savedHeatmapDownload = document.createElement("button");
+        savedHeatmapDownload.type="button"; savedHeatmapDownload.textContent="Download Saved Heatmap"; savedHeatmapDownload.style.width="auto";
+        savedHeatmapDownload.addEventListener("click",()=>{
+          const key=savedHeatmapSelect.value;
+          const image=(match.heatmapPngs||{})[key] || (key==="all"?match.heatmapPngDataUrl:null);
+          if(!image){status.textContent="No saved heatmap for "+key+". Complete an analysis with calibrated movement data first.";return;}
+          const a=document.createElement("a");a.href=image;a.download=(match.filename||"match").replace(/\.[^.]+$/,"")+"_heatmap_"+key+".png";a.click();
+        });
+        actions.append(savedHeatmapSelect,savedHeatmapDownload);
         const heatmapPng = document.createElement("button");
         heatmapPng.type="button"; heatmapPng.textContent="Save Heatmap PNG"; heatmapPng.style.width="auto";
         heatmapPng.addEventListener("click",async()=>{
@@ -2250,6 +2262,7 @@ async function pollAnalysisJob(base, jobId, localMatchId = null) {
             renderMatchAnalytics(data);
             if (Array.isArray(data.movement?.frames) && data.movement.frames.length) {
               drawPlayerHeatmap(data.movement.frames);
+              if (localMatchId) await autoSaveMatchHeatmaps(localMatchId,data.movement.frames);
             }
             if (job.share_video_available) addShareVideoDownload(base, jobId);
             cloudStatus.textContent = "Analysis completed! Your results are ready.";
@@ -3492,6 +3505,22 @@ function drawPlayerHeatmap(sourceFrames = recordedFrames) {
     hctx.fillStyle = gradient; hctx.beginPath(); hctx.arc(x,y,radius,0,Math.PI*2); hctx.fill();
   }
   heatmapStatus.textContent = points.length + " calibrated position samples plotted for " + (selectedPlayer === "all" ? "all players" : selectedPlayer) + ". This is a position-density heatmap, not a shot or effort measurement.";
+}
+
+async function autoSaveMatchHeatmaps(localMatchId, movementFrames) {
+  if (!localMatchId || !Array.isArray(movementFrames) || !movementFrames.length) return;
+  const selected = heatmapPlayerSelect.value;
+  const images = {};
+  for (const player of ["all","P1","P2","P3","P4"]) {
+    heatmapPlayerSelect.value = player;
+    drawPlayerHeatmap(movementFrames);
+    if (heatmapCanvas.dataset.hasPoints === "1") images[player] = heatmapCanvas.toDataURL("image/png");
+  }
+  heatmapPlayerSelect.value = selected;
+  if (Object.keys(images).length) {
+    await updateLocalMatch(localMatchId,{heatmapPngs:images,heatmapsSavedAt:new Date().toISOString()});
+    heatmapStatus.textContent = Object.keys(images).length + " heatmap PNGs automatically saved with this match (combined and available individual players).";
+  }
 }
 
 document.getElementById("generateHeatmapBtn").addEventListener("click", drawPlayerHeatmap);
