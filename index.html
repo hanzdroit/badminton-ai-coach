@@ -2325,8 +2325,19 @@ async function uploadVideoForAnalysis(blob, filename, localMatchId = null) {
     initForm.append("origin", window.location.origin);
 
     uploadStage = "Requesting resumable upload URLs from Cloud API";
-    const initResponse = await fetch(base + "/api/v1/uploads", { method:"POST", headers:cloudHeaders(), body:initForm });
-    const initData = await initResponse.json().catch(() => ({}));
+    let initResponse = await fetch(base + "/api/v1/uploads", { method:"POST", headers:cloudHeaders(), body:initForm });
+    let initData = await initResponse.json().catch(() => ({}));
+
+    // Recover automatically when this browser still holds a session ID that
+    // was deleted/reset in Cloud Storage. Keep the captured Blob and retry
+    // only the upload-initialisation request; no video bytes have been sent yet.
+    if (initResponse.status === 404 && /session not found/i.test(String(initData.detail || ""))) {
+      cloudStatus.textContent = "Previous cloud session expired. Creating a fresh session and retrying…";
+      await createCloudSession();
+      initForm.set("session_id", activeSessionId);
+      initResponse = await fetch(base + "/api/v1/uploads", { method:"POST", headers:cloudHeaders(), body:initForm });
+      initData = await initResponse.json().catch(() => ({}));
+    }
     if (!initResponse.ok) throw new Error(initData.detail || `Could not start upload (HTTP ${initResponse.status}).`);
     if (!initData.upload_url || !initData.movement_upload_url || !initData.job_id) {
       throw new Error("Cloud API did not return both resumable upload URLs.");
