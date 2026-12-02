@@ -15,9 +15,9 @@ class V3ReleaseContractTests(unittest.TestCase):
         cls.worker_build = (ROOT / "cloudbuild-tracknet-v3.yaml").read_text(encoding="utf-8")
         cls.runbook = (ROOT / "V3_RELEASE_RUNBOOK.md").read_text(encoding="utf-8")
 
-    def test_v3b_cloud_calls_are_enabled(self):
+    def test_v3n_cloud_calls_remain_gated_until_api_release(self):
         self.assertRegex(self.frontend, r'const APP_VERSION = "3n"\s*;')
-        self.assertRegex(self.frontend, r"const CLOUD_FEATURES_ENABLED = true\s*;")
+        self.assertRegex(self.frontend, r"const CLOUD_FEATURES_ENABLED = false\s*;")
 
     def test_v3_frontend_cannot_fall_back_to_v2_api(self):
         match = re.search(r'const CLOUD_API_BASE = "([^"]+)"', self.frontend)
