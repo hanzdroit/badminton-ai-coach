@@ -1841,6 +1841,28 @@ async function refreshLocalMatchLibrary() {
           upload.disabled = false;
         }
       });
+      if (match.analysisData) {
+        const exportJson = document.createElement("button");
+        exportJson.type = "button"; exportJson.textContent = "Export Analysis JSON"; exportJson.style.width = "auto";
+        exportJson.addEventListener("click", () => {
+          const blob = new Blob([JSON.stringify(match.analysisData,null,2)],{type:"application/json"});
+          const url=URL.createObjectURL(blob); const a=document.createElement("a");
+          a.href=url; a.download=(match.filename || "match").replace(/\.[^.]+$/,"")+"_analysis.json"; a.click();
+          window.setTimeout(()=>URL.revokeObjectURL(url),60000);
+        });
+        const exportCsv = document.createElement("button");
+        exportCsv.type = "button"; exportCsv.textContent = "Export Shuttle CSV"; exportCsv.style.width = "auto";
+        exportCsv.addEventListener("click", () => {
+          const points=match.analysisData.shuttle?.points || [];
+          const rows=[["frame","x","y","visible","confidence"],...points.map(p=>[p.frame ?? "",p.x ?? "",p.y ?? "",p.visible ?? "",p.confidence ?? ""])];
+          const csv=rows.map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\n");
+          const blob=new Blob([csv],{type:"text/csv"});
+          const url=URL.createObjectURL(blob); const a=document.createElement("a");
+          a.href=url; a.download=(match.filename || "match").replace(/\.[^.]+$/,"")+"_shuttle.csv"; a.click();
+          window.setTimeout(()=>URL.revokeObjectURL(url),60000);
+        });
+        actions.append(exportJson,exportCsv);
+      }
       const remove = document.createElement("button");
       remove.type = "button"; remove.textContent = "Delete"; remove.className = "danger"; remove.style.width = "auto";
       remove.addEventListener("click", async () => {
