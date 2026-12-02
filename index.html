@@ -1539,8 +1539,9 @@ async function viewCloudMatchResult(jobId) {
     results.style.display = "block";
     renderMatchAnalytics(data);
     if (Array.isArray(data.movement?.frames) && data.movement.frames.length) drawPlayerHeatmap(data.movement.frames);
-    results.scrollIntoView({behavior:"smooth",block:"center"});
-    if (status) status.textContent = "Saved match results loaded.";
+    const dashboard = document.getElementById("matchAnalyticsPanel");
+    if (dashboard) dashboard.scrollIntoView({behavior:"smooth",block:"start"});
+    if (status) status.textContent = "Saved match results loaded in Match Analytics Dashboard.";
   } catch (error) {
     if (status) status.textContent = error.message || "Could not load saved match results.";
   }
@@ -2644,12 +2645,6 @@ function renderMatchAnalytics(data) {
     if(dominantHalf>=0.72) insightItems.push("<li><strong>"+id+": court-depth distribution is concentrated.</strong> "+Math.round(dominantHalf*100)+"% of sampled positions were in one half. Review whether the player is recovering to a balanced base after moving forward or backward.</li>");
     if(dominantSide>=0.78) insightItems.push("<li><strong>"+id+": lateral coverage is uneven in this recording.</strong> "+Math.round(dominantSide*100)+"% of samples were on one side. Review footwork and recovery positioning, while checking whether the camera view or match tactics explain the pattern.</li>");
   }
-  if(rallyGroups.length){
-    const rallyDurations=rallyGroups.map(group=>(group[group.length-1].frame-group[0].frame)/fps).filter(value=>value>0);
-    const averageRally=rallyDurations.reduce((sum,value)=>sum+value,0)/rallyDurations.length;
-    const longestRally=Math.max(...rallyDurations);
-    insightItems.push("<li><strong>Rally tempo:</strong> "+rallyGroups.length+" provisional rally segments, averaging "+averageRally.toFixed(1)+" seconds; longest detected segment "+longestRally.toFixed(1)+" seconds. Use these as review bookmarks, not official rally counts.</li>");
-  }
   if(!insightItems.length) insightItems.push("<li>Not enough calibrated movement or continuous shuttle data for meaningful coaching observations yet. Record with a fixed camera, complete four-corner court calibration, and aim to keep all players and the shuttle visible.</li>");
   coachingInsights.innerHTML="<ul style='padding-left:18px;margin:6px 0'>"+insightItems.join("")+"</ul><p style='font-size:11px;color:var(--muted)'>These are data-driven review prompts, not automatic diagnoses of technique or tactics. Confirm each observation by watching the rally footage.</p>";
   playerMovementSummary.innerHTML=movementRows || "No calibrated player-foot positions were stored. Complete court calibration before recording to generate player coverage and distance summaries.";
@@ -2721,6 +2716,12 @@ function renderMatchAnalytics(data) {
       current.push(point);
     }
     if(current.length>=4) rallyGroups.push(current);
+  }
+  if(rallyGroups.length){
+    const rallyDurations=rallyGroups.map(group=>(group[group.length-1].frame-group[0].frame)/fps).filter(value=>value>0);
+    const averageRally=rallyDurations.length ? rallyDurations.reduce((sum,value)=>sum+value,0)/rallyDurations.length : 0;
+    const longestRally=rallyDurations.length ? Math.max(...rallyDurations) : 0;
+    insightItems.push("<li><strong>Rally tempo:</strong> "+rallyGroups.length+" provisional rally segments, averaging "+averageRally.toFixed(1)+" seconds; longest detected segment "+longestRally.toFixed(1)+" seconds. Use these as review bookmarks, not official rally counts.</li>");
   }
   const rallyRows=rallyGroups.slice(0,30).map((group,index)=>{
     const start=group[0].frame/fps, end=group[group.length-1].frame/fps;
