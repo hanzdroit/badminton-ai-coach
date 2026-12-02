@@ -16,7 +16,7 @@ TRACKNET_DIR = Path(os.getenv("TRACKNET_DIR", "/opt/TrackNetV3"))
 WORK_DIR = Path(os.getenv("WORK_DIR", "/tmp/badminton-job"))
 CHECKPOINT_DIR = Path(os.getenv("CHECKPOINT_DIR", "/tmp/checkpoints"))
 DELETE_SOURCE_AFTER_SUCCESS = os.getenv("DELETE_SOURCE_AFTER_SUCCESS", "false").lower() == "true"
-BATCH_SIZE = os.getenv("BATCH_SIZE", "2")
+BATCH_SIZE = os.getenv("BATCH_SIZE", "1")
 LARGE_VIDEO = os.getenv("LARGE_VIDEO", "true").lower() == "true"
 MAX_SAMPLE_NUM = os.getenv("MAX_SAMPLE_NUM", "1800")
 
@@ -24,15 +24,17 @@ MAX_SAMPLE_NUM = os.getenv("MAX_SAMPLE_NUM", "1800")
 def log_memory(stage: str) -> None:
     """Log container memory usage where the Cloud Run cgroup exposes it."""
     values = {}
-    for key, path in (
-        ("current_bytes", "/sys/fs/cgroup/memory.current"),
-        ("limit_bytes", "/sys/fs/cgroup/memory.max"),
+    for key, candidates in (
+        ("current_bytes", ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes")),
+        ("limit_bytes", ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")),
     ):
-        try:
-            raw = Path(path).read_text(encoding="utf-8").strip()
-            values[key] = raw if raw == "max" else int(raw)
-        except (OSError, ValueError):
-            pass
+        for path in candidates:
+            try:
+                raw = Path(path).read_text(encoding="utf-8").strip()
+                values[key] = raw if raw == "max" else int(raw)
+                break
+            except (OSError, ValueError):
+                continue
     try:
         status = Path("/proc/self/status").read_text(encoding="utf-8")
         for line in status.splitlines():
