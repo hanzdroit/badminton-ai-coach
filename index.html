@@ -1642,8 +1642,15 @@ async function uploadExistingVideoForAnalysis(file) {
     init.append("source", "upload");
     init.append("origin", window.location.origin);
     status.textContent = "Requesting secure upload…";
-    const response = await fetch(CLOUD_API_BASE + "/api/v1/uploads", {method:"POST",headers:cloudHeaders(),body:init});
-    const data = await response.json().catch(()=>({}));
+    let response = await fetch(CLOUD_API_BASE + "/api/v1/uploads", {method:"POST",headers:cloudHeaders(),body:init});
+    let data = await response.json().catch(()=>({}));
+    if (response.status === 404 && /session not found/i.test(String(data.detail || ""))) {
+      status.textContent = "Previous cloud session expired. Creating a fresh session and retrying…";
+      await createCloudSession();
+      init.set("session_id", activeSessionId);
+      response = await fetch(CLOUD_API_BASE + "/api/v1/uploads", {method:"POST",headers:cloudHeaders(),body:init});
+      data = await response.json().catch(()=>({}));
+    }
     if (!response.ok) throw new Error(data.detail || "Could not initialise upload.");
     uploadStage = "Uploading video to Google Cloud Storage";
     status.textContent = "Uploading video to Google Cloud Storage…";
