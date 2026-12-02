@@ -485,6 +485,12 @@ main > section.panel:last-of-type { grid-area:detection; }
   <p id="scoreMatchStatus" class="calibration-help" style="text-align:center">Ready to score</p>
   <button id="undoPointBtn" type="button" class="secondary">Undo last point</button>
   <button id="resetScoreBtn" type="button" class="danger">Reset match score</button>
+  <div style="margin-top:14px;padding:12px;background:#081426;border-radius:10px">
+    <h3>Voice Scoring</h3>
+    <p class="calibration-help">Say “Side A point”, “Side B point”, or “undo”. Manual scoring remains available.</p>
+    <button id="voiceScoreBtn" type="button">Start Voice Scoring</button>
+    <p id="voiceScoreStatus" class="calibration-help">Voice scoring is off.</p>
+  </div>
 </section>
 
 <section class="panel" id="matchHistoryPanel">
@@ -1630,6 +1636,15 @@ function updatePlayerNameVisibility() {
 document.getElementById("maxPlayers").addEventListener("change", updatePlayerNameVisibility);
 updatePlayerNameVisibility();
 
+function syncScoreSideNames() {
+  const names=[1,2,3,4].map(n=>document.getElementById("playerName"+n)?.value.trim() || "Player "+n);
+  document.getElementById("sideAName").value = names[0] + (document.getElementById("maxPlayers").value === "4" ? " / " + names[2] : "");
+  document.getElementById("sideBName").value = names[1] + (document.getElementById("maxPlayers").value === "4" ? " / " + names[3] : "");
+}
+[1,2,3,4].forEach(n=>document.getElementById("playerName"+n).addEventListener("change",syncScoreSideNames));
+document.getElementById("maxPlayers").addEventListener("change",syncScoreSideNames);
+syncScoreSideNames();
+
 document.getElementById("uploadRecordedBtn").addEventListener("click",async()=>{
   if (!recordedVideoBlob || !recordedVideoBlob.size) return;
   await promptMePlayerSelection();
@@ -2018,7 +2033,6 @@ async function uploadVideoForAnalysis(blob, filename, localMatchId = null) {
   if (uploadInProgress) return;
   uploadInProgress = true;
   lastUploadFilename = filename;
-  if (localMatchId) await updateLocalMatch(localMatchId, {uploadStatus:"uploading", analysisStatus:"queued"});
   retryUploadBtn.style.display = "none";
   const base = CLOUD_API_BASE;
   cloudResults.style.display = "block";
@@ -2028,6 +2042,7 @@ async function uploadVideoForAnalysis(blob, filename, localMatchId = null) {
 
   let uploadStage = "Creating cloud session";
   try {
+    if (localMatchId) await updateLocalMatch(localMatchId, {uploadStatus:"uploading", analysisStatus:"queued"});
     if (!activeSessionId) await createCloudSession();
     uploadStage = "Checking Cloud API health";
     const health = await getCloudHealth();
@@ -2173,7 +2188,7 @@ async function pollAnalysisJob(base, jobId, localMatchId = null) {
 
             const data = await resultResponse.json();
             completedResultLoaded = true;
-      if (localMatchId) await updateLocalMatch(localMatchId, {analysisStatus:"completed", completedAt:new Date().toISOString()});
+            if (localMatchId) await updateLocalMatch(localMatchId, {analysisStatus:"completed", completedAt:new Date().toISOString(), analysisData:data});
             try { await refreshMatchHistory(); } catch (historyError) {
               console.warn("Match history refresh failed:", historyError);
             }
@@ -2461,6 +2476,52 @@ document.getElementById("resetScoreBtn").addEventListener("click",()=>{
 });
 renderScore();
 
+
+// Hands-free voice scoring, where supported by the browser.
+let voiceScoreRecognition = null;
+let voiceScoreActive = false;
+function stopVoiceScoring() {
+  voiceScoreActive = false;
+  if (voiceScoreRecognition) { try { voiceScoreRecognition.stop(); } catch (_) {} }
+  document.getElementById("voiceScoreBtn").textContent = "Start Voice Scoring";
+  document.getElementById("voiceScoreStatus").textContent = "Voice scoring is off.";
+}
+function startVoiceScoring() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    document.getElementById("voiceScoreStatus").textContent = "Voice recognition is not supported in this browser. Use the manual point buttons.";
+    return;
+  }
+  if (voiceScoreActive) { stopVoiceScoring(); return; }
+  voiceScoreRecognition = new SpeechRecognition();
+  voiceScoreRecognition.continuous = true;
+  voiceScoreRecognition.interimResults = false;
+  voiceScoreRecognition.lang = "en-MY";
+  voiceScoreRecognition.onstart = () => {
+    voiceScoreActive = true;
+    document.getElementById("voiceScoreBtn").textContent = "Stop Voice Scoring";
+    document.getElementById("voiceScoreStatus").textContent = "Listening. Say “Side A point”, “Side B point”, or “undo”.";
+  };
+  voiceScoreRecognition.onresult = event => {
+    for (let i=event.resultIndex;i<event.results.length;i++) {
+      if (!event.results[i].isFinal) continue;
+      const phrase=event.results[i][0].transcript.toLowerCase().replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();
+      if (/\b(side a|a side|team a)\b.*\b(point|score)\b/.test(phrase)) awardPoint("a");
+      else if (/\b(side b|b side|team b)\b.*\b(point|score)\b/.test(phrase)) awardPoint("b");
+      else if (/\b(undo|take back|reverse)\b/.test(phrase)) document.getElementById("undoPointBtn").click();
+      document.getElementById("voiceScoreStatus").textContent = "Heard: “" + event.results[i][0].transcript + "”";
+    }
+  };
+  voiceScoreRecognition.onerror = event => {
+    document.getElementById("voiceScoreStatus").textContent = "Voice recognition issue: " + event.error + ". Manual scoring is still available.";
+  };
+  voiceScoreRecognition.onend = () => {
+    if (voiceScoreActive) { try { voiceScoreRecognition.start(); } catch (_) {} }
+  };
+  try { voiceScoreRecognition.start(); }
+  catch(error) { document.getElementById("voiceScoreStatus").textContent = "Could not start microphone: " + error.message; }
+}
+document.getElementById("voiceScoreBtn").addEventListener("click",startVoiceScoring);
 checkCloudConnection();
 refreshMatchHistory();
 refreshLocalMatchLibrary();
