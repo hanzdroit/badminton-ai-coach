@@ -212,7 +212,7 @@ def complete_upload(job_id: str):
         raise HTTPException(400,"Movement JSON must contain a frames array.")
     if len(movement.get("frames",[])) > 1000000:
         raise HTTPException(413,"Movement JSON contains too many frames.")
-    if movement.get("version") not in (None,"3a","3b","3c","3d","3e","3f","3.0-dev","2.9b"):
+    if movement.get("version") not in (None,"3a","3b","3c","3d","3e","3f","3g","3h","3i","3.0-dev","2.9b"):
         raise HTTPException(400,"Unsupported movement data version.")
     job["app_version"] = movement.get("version","unknown")
     job["movement_frame_count"] = int(movement.get("frameCount",len(movement["frames"])) or 0)
