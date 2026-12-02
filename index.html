@@ -456,6 +456,29 @@ main > section.panel:last-of-type { grid-area:detection; }
     <option value="4" selected>4 Players</option>
   </select>
 </section>
+ 
+<section class="panel" id="scoringPanel">
+  <h2>Match Scoring</h2>
+  <p class="calibration-help">Manual scoring · Best of 3 games · 21 points, win by 2, capped at 30.</p>
+  <div class="score-sides" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+    <div style="background:#081426;border-radius:12px;padding:12px">
+      <label for="sideAName">Side A</label>
+      <input id="sideAName" type="text" value="Side A" maxlength="40" style="width:100%;padding:10px">
+      <div id="sideAScore" style="font-size:42px;font-weight:700;text-align:center;padding:12px 0">0</div>
+      <button id="sideAPointBtn" type="button">+ Point</button>
+    </div>
+    <div style="background:#081426;border-radius:12px;padding:12px">
+      <label for="sideBName">Side B</label>
+      <input id="sideBName" type="text" value="Side B" maxlength="40" style="width:100%;padding:10px">
+      <div id="sideBScore" style="font-size:42px;font-weight:700;text-align:center;padding:12px 0">0</div>
+      <button id="sideBPointBtn" type="button">+ Point</button>
+    </div>
+  </div>
+  <p id="scoreGameStatus" class="calibration-help" style="text-align:center;margin:12px 0 4px">Game 1 · Games won 0–0</p>
+  <p id="scoreMatchStatus" class="calibration-help" style="text-align:center">Ready to score</p>
+  <button id="undoPointBtn" type="button" class="secondary">Undo last point</button>
+  <button id="resetScoreBtn" type="button" class="danger">Reset match score</button>
+</section>
 
 <section class="panel" id="matchHistoryPanel">
   <h2>Match History</h2>
@@ -783,6 +806,43 @@ let isRecording = false;
 let animationId = null;
 // V3n: do not request a Screen Wake Lock. The phone may lock naturally
 // according to the user's device settings; advise keeping the app visible.
+
+let recordingWakeLock = null;
+
+async function keepScreenAwake() {
+  if (!isRecording || !("wakeLock" in navigator)) return false;
+  try {
+    if (recordingWakeLock && !recordingWakeLock.released) return true;
+    recordingWakeLock = await navigator.wakeLock.request("screen");
+    recordingWakeLock.addEventListener("release", () => {
+      recordingWakeLock = null;
+    }, { once: true });
+    return true;
+  } catch (error) {
+    console.warn("Screen Wake Lock unavailable:", error);
+    return false;
+  }
+}
+
+async function releaseRecordingWakeLock() {
+  if (!recordingWakeLock) return;
+  const lock = recordingWakeLock;
+  recordingWakeLock = null;
+  try { await lock.release(); } catch (error) {
+    console.warn("Could not release screen wake lock:", error);
+  }
+}
+
+async function restoreRecordingWakeLock() {
+  if (document.visibilityState === "visible" && isRecording) {
+    const restored = await keepScreenAwake();
+    if (restored) cameraCapabilityStatus.textContent = "Screen stay-awake is active during recording.";
+  }
+}
+
+document.addEventListener("visibilitychange", restoreRecordingWakeLock);
+window.addEventListener("pageshow", restoreRecordingWakeLock);
+window.addEventListener("focus", restoreRecordingWakeLock);
 
 let lastDetectionTime = 0;
 let detectionFPS = 0;
@@ -2312,6 +2372,43 @@ function buildMovementOutput() {
   };
 }
 
+
+// V3n manual badminton scoring. Best of three; 21 points, win by two, cap 30.
+const scoreState = { a:0, b:0, gamesA:0, gamesB:0, game:1, history:[], finished:false };
+function renderScore() {
+  document.getElementById("sideAScore").textContent = scoreState.a;
+  document.getElementById("sideBScore").textContent = scoreState.b;
+  document.getElementById("scoreGameStatus").textContent = `Game ${scoreState.game} · Games won ${scoreState.gamesA}–${scoreState.gamesB}`;
+  document.getElementById("scoreMatchStatus").textContent = scoreState.finished
+    ? (scoreState.gamesA > scoreState.gamesB ? document.getElementById("sideAName").value : document.getElementById("sideBName").value) + " wins the match!"
+    : "Current game: " + (scoreState.a === scoreState.b ? "Level" : scoreState.a > scoreState.b ? "Side A leading" : "Side B leading");
+  document.getElementById("sideAPointBtn").disabled = scoreState.finished;
+  document.getElementById("sideBPointBtn").disabled = scoreState.finished;
+}
+function awardPoint(side) {
+  if (scoreState.finished) return;
+  scoreState.history.push({...scoreState});
+  if (side === "a") scoreState.a++; else scoreState.b++;
+  const high = Math.max(scoreState.a,scoreState.b), diff = Math.abs(scoreState.a-scoreState.b);
+  if (high >= 21 && diff >= 2 || high === 30) {
+    if (scoreState.a > scoreState.b) scoreState.gamesA++; else scoreState.gamesB++;
+    if (scoreState.gamesA === 2 || scoreState.gamesB === 2) scoreState.finished = true;
+    else { scoreState.a=0; scoreState.b=0; scoreState.game++; }
+  }
+  renderScore();
+}
+document.getElementById("sideAPointBtn").addEventListener("click",()=>awardPoint("a"));
+document.getElementById("sideBPointBtn").addEventListener("click",()=>awardPoint("b"));
+document.getElementById("undoPointBtn").addEventListener("click",()=>{
+  const previous=scoreState.history.pop(); if(!previous) return;
+  Object.assign(scoreState,previous); renderScore();
+});
+document.getElementById("resetScoreBtn").addEventListener("click",()=>{
+  if(!confirm("Reset the entire match score?")) return;
+  Object.assign(scoreState,{a:0,b:0,gamesA:0,gamesB:0,game:1,history:[],finished:false}); renderScore();
+});
+renderScore();
+
 checkCloudConnection();
 refreshMatchHistory();
 refreshLocalMatchLibrary();
@@ -2998,7 +3095,10 @@ startRecordBtn.addEventListener("click", async () => {
   sessionStart = performance.now();
   lastSavedFrame = 0;
   isRecording = true;
-  cameraCapabilityStatus.textContent = "Recording is active. This app does not lock or keep your phone awake; set your preferred screen timeout on the device.";
+  const wakeLockAcquired = await keepScreenAwake();
+  cameraCapabilityStatus.textContent = wakeLockAcquired
+    ? "Screen will stay awake while recording. Keep this page open."
+    : "This browser/device cannot prevent screen sleep. Increase your phone screen timeout before recording.";
   cameraBtn.textContent = "Stop Recording";
   cameraBtn.classList.add("danger");
 
@@ -3059,6 +3159,7 @@ stopRecordBtn.addEventListener("click", () => {
   if (!isRecording) return;
 
   isRecording = false;
+  releaseRecordingWakeLock();
   cameraBtn.textContent = "Finalising Recording…";
   cameraBtn.disabled = true;
   cameraBtn.classList.remove("danger");
