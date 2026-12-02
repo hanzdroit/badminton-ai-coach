@@ -2237,6 +2237,11 @@ async function pollAnalysisJob(base, jobId, localMatchId = null) {
   let lastKnownProgress = null;
   let completedResultLoaded = false;
   let pollInFlight = false;
+  let pollTimer = null;
+  const schedulePoll = delay => {
+    window.clearTimeout(pollTimer);
+    if (!document.hidden) pollTimer = window.setTimeout(poll, delay);
+  };
 
   const poll = async () => {
     if (document.hidden || pollInFlight) return;
@@ -2313,7 +2318,7 @@ async function pollAnalysisJob(base, jobId, localMatchId = null) {
             console.warn("Could not load completed analysis result:", resultError);
             nextDelay = retryDelay;
             retryDelay = Math.min(retryDelay * 2, 30000);
-            window.setTimeout(poll, nextDelay);
+            schedulePoll(nextDelay);
             return;
           }
         } else if (job.status === "failed" || job.status === "cancelled") {
@@ -2341,13 +2346,13 @@ async function pollAnalysisJob(base, jobId, localMatchId = null) {
       pollInFlight = false;
     }
 
-    if (!document.hidden) window.setTimeout(poll, nextDelay);
+    if (!document.hidden) schedulePoll(nextDelay);
   };
 
   analysisPollCallbacks.set(jobId, () => {
-    if (!document.hidden) poll();
+    if (!document.hidden) schedulePoll(0);
   });
-  if (!document.hidden) window.setTimeout(poll, 1500);
+  if (!document.hidden) schedulePoll(1500);
 }
 
 function restorePendingAnalysisJobs() {
