@@ -2189,19 +2189,58 @@ function addShareVideoDownload(base, jobId) {
 }
 
 const activeAnalysisPolls = new Set();
+const analysisPollCallbacks = new Map();
+const ANALYSIS_JOBS_STORAGE_KEY = "badmintonPendingAnalysisJobsV3o";
+
+function savePendingAnalysisJob(base, jobId, localMatchId = null) {
+  try {
+    const jobs = JSON.parse(localStorage.getItem(ANALYSIS_JOBS_STORAGE_KEY) || "{}");
+    jobs[jobId] = {base, jobId, localMatchId, savedAt:new Date().toISOString()};
+    localStorage.setItem(ANALYSIS_JOBS_STORAGE_KEY, JSON.stringify(jobs));
+  } catch (error) {
+    console.warn("Could not persist pending analysis job:", error);
+  }
+}
+
+function removePendingAnalysisJob(jobId) {
+  try {
+    const jobs = JSON.parse(localStorage.getItem(ANALYSIS_JOBS_STORAGE_KEY) || "{}");
+    delete jobs[jobId];
+    localStorage.setItem(ANALYSIS_JOBS_STORAGE_KEY, JSON.stringify(jobs));
+  } catch (error) {
+    console.warn("Could not clear completed analysis job:", error);
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    // Android may suspend this tab while locked. Resume checks immediately on return.
+    analysisPollCallbacks.forEach(resume => resume());
+  }
+});
+window.addEventListener("pageshow", () => {
+  if (!document.hidden) analysisPollCallbacks.forEach(resume => resume());
+});
+window.addEventListener("focus", () => {
+  if (!document.hidden) analysisPollCallbacks.forEach(resume => resume());
+});
 
 async function pollAnalysisJob(base, jobId, localMatchId = null) {
   // Prevent duplicate polling loops for the same job.
   if (activeAnalysisPolls.has(jobId)) return;
   activeAnalysisPolls.add(jobId);
+  savePendingAnalysisJob(base, jobId, localMatchId);
 
   const statusUrl = `${base}/api/v1/jobs/${encodeURIComponent(jobId)}`;
   let retryDelay = 5000;
   let lastKnownStatus = "processing";
   let lastKnownProgress = null;
   let completedResultLoaded = false;
+  let pollInFlight = false;
 
   const poll = async () => {
+    if (document.hidden || pollInFlight) return;
+    pollInFlight = true;
     let nextDelay = 5000;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 20000);
@@ -2282,6 +2321,8 @@ async function pollAnalysisJob(base, jobId, localMatchId = null) {
           recordMessage(`Cloud analysis ${job.status}: ${job.error || "No further details supplied."}`);
         }
         activeAnalysisPolls.delete(jobId);
+        analysisPollCallbacks.delete(jobId);
+        removePendingAnalysisJob(jobId);
         return;
       }
 
@@ -2289,19 +2330,40 @@ async function pollAnalysisJob(base, jobId, localMatchId = null) {
     } catch (error) {
       // A failed status request is not a failed analysis job. Keep the last confirmed state.
       const reason = error.name === "AbortError" ? "status check timed out" : error.message;
-      cloudStatus.textContent = `Analysis is still running. A temporary connection issue occurred while checking its status (${reason}); checking again automatically…`;
+      if (!document.hidden) {
+        cloudStatus.textContent = `Analysis is still running. Connection unavailable while checking status (${reason}); the cloud job is unaffected and checking will resume automatically.`;
+      }
       console.warn("Analysis status polling will retry:", error);
       nextDelay = retryDelay;
       retryDelay = Math.min(retryDelay * 2, 30000);
     } finally {
       window.clearTimeout(timeout);
+      pollInFlight = false;
     }
 
-    window.setTimeout(poll, nextDelay);
+    if (!document.hidden) window.setTimeout(poll, nextDelay);
   };
 
-  window.setTimeout(poll, 1500);
+  analysisPollCallbacks.set(jobId, () => {
+    if (!document.hidden) poll();
+  });
+  if (!document.hidden) window.setTimeout(poll, 1500);
 }
+
+function restorePendingAnalysisJobs() {
+  try {
+    const jobs = JSON.parse(localStorage.getItem(ANALYSIS_JOBS_STORAGE_KEY) || "{}");
+    Object.values(jobs).forEach(job => {
+      if (job && job.base && job.jobId) {
+        pollAnalysisJob(job.base, job.jobId, job.localMatchId || null);
+      }
+    });
+  } catch (error) {
+    console.warn("Could not restore pending analysis jobs:", error);
+  }
+}
+
+restorePendingAnalysisJobs();
 
 function solveAnalyticsHomography(imagePoints, courtWidth, courtLength) {
   if (!Array.isArray(imagePoints) || imagePoints.length !== 4) return null;
