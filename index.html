@@ -507,7 +507,7 @@ main > section.panel:last-of-type { grid-area:detection; }
     <p class="calibration-help" style="margin:0 0 10px">Add saved matches or select several videos. Uploads run one at a time; each confirmed upload starts its own cloud analysis job.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button id="addQueueFilesBtn" type="button" class="secondary" style="width:auto;flex:1">Add Video Files</button>
-      <button id="startUploadQueueBtn" type="button" style="width:auto;flex:1">Start Queue</button>
+      <button id="startUploadQueueBtn" type="button" style="width:auto;flex:1">Start / Retry Queue</button>
       <button id="pauseUploadQueueBtn" type="button" class="secondary" style="width:auto;flex:1">Pause Queue</button>
     </div>
     <input id="queueVideoFiles" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" multiple style="display:none">
@@ -798,7 +798,7 @@ const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const coachingInsights = document.getElementById("coachingInsights");
 const APP_VERSION = "3p";
-document.getElementById("appVersionLabel").textContent = "Version " + APP_VERSION;
+document.getElementById("appVersionLabel").textContent = "Version 3p";
 const CLOUD_FEATURES_ENABLED = true;
 let selectedCameraDeviceId = "";
 let activeSessionId = localStorage.getItem("badmintonActiveSessionId") || null;
@@ -1852,6 +1852,16 @@ async function addSelectedFilesToLocalQueue(files) {
   await renderUploadQueue();
 }
 
+async function recoverInterruptedUploadQueue() {
+  const matches = await getLocalMatches();
+  for (const item of matches.filter(match => match.queueStatus === "uploading")) {
+    await updateLocalMatch(item.id,{
+      queueStatus:"queued", uploadStatus:"not_uploaded", analysisStatus:"queued",
+      lastError:"Upload was interrupted when the page closed or browser was suspended. It is ready to retry."
+    });
+  }
+}
+
 async function renderUploadQueue() {
   const list = document.getElementById("uploadQueueList");
   const status = document.getElementById("uploadQueueStatus");
@@ -1936,7 +1946,7 @@ document.getElementById("queueVideoFiles").addEventListener("change",async event
     document.getElementById("uploadQueueStatus").textContent = "Could not add files: " + error.message;
   }
 });
-document.getElementById("startUploadQueueBtn").addEventListener("click",() => processUploadQueue(false));
+document.getElementById("startUploadQueueBtn").addEventListener("click",() => processUploadQueue(true));
 document.getElementById("pauseUploadQueueBtn").addEventListener("click",() => {
   uploadQueuePauseRequested = true;
   document.getElementById("uploadQueueStatus").textContent = "Pause requested. The current video will finish its current upload attempt.";
@@ -3750,8 +3760,7 @@ heatmapPlayerSelect.addEventListener("change", () => { if (recordedFrames.length
 updateCalibrationUI();
 shuttleState.textContent = shuttleEnabled.checked ? "ON" : "OFF";
 resetShuttleDetector();
-renderUploadQueue();
-refreshLocalMatchLibrary();
+recoverInterruptedUploadQueue().then(() => { renderUploadQueue(); refreshLocalMatchLibrary(); }).catch(error => { document.getElementById("uploadQueueStatus").textContent = "Could not restore upload queue: " + error.message; });
 
 // Manual server selection controls the gold ground ring.
 serverSelect.addEventListener("change", () => {
