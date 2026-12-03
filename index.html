@@ -1558,7 +1558,7 @@ document.getElementById("clearOldSessionsBtn")?.addEventListener("click", async 
   button.disabled = true;
   button.textContent = "Clearing…";
   try {
-    const response = await fetch(CLOUD_API_BASE + "/api/v1/sessions/clear-old", {
+    const response = await fetch(CLOUD_API_BASE + "/api/v1/sessions/clear-old?active_session_id=" + encodeURIComponent(activeSessionId || ""), {
       method:"POST", headers:cloudHeaders()
     });
     const data = await response.json().catch(() => ({}));
