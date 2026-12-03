@@ -3612,17 +3612,23 @@ startRecordBtn.addEventListener("click", async () => {
         try {
           lastSavedLocalMatchId = await saveOriginalMatchLocally(recordedVideoBlob, lastUploadFilename, buildMovementOutput(), "camera");
           await refreshLocalMatchLibrary();
-          cloudStatus.textContent = "Original video automatically saved on this device. Upload for AI analysis when ready.";
+          cloudStatus.textContent = "Original video automatically saved on this device. Preparing automatic cloud analysis…";
         } catch (saveError) {
-          cloudStatus.textContent = "Automatic local save failed: " + saveError.message + ". The browser will still request a video download.";
+          console.warn("Automatic local save failed; continuing with cloud upload:", saveError);
+          lastSavedLocalMatchId = null;
+          cloudStatus.textContent = "Local backup could not be saved. Continuing with cloud upload; keep this page open until upload finishes.";
         }
         autoSaveOriginalRecording();
         cloudResults.style.display = "block";
-        cloudResults.textContent = `Video captured: ${formatBytes(recordedVideoBlob.size)} · ${recordedFrames.length} movement frames. Choose your player before upload.`;
+        cloudResults.textContent = `Video captured: ${formatBytes(recordedVideoBlob.size)} · ${recordedFrames.length} movement frames. Automatically uploading for AI analysis…`;
         cameraBtn.textContent = "Start Recording";
         cameraBtn.classList.remove("danger");
-        cloudStatus.textContent = "Recording ready. Original video was saved to your device Downloads. Choose Upload & Analyse Recording when ready.";
-        recordMessage("Recording stopped. Original video download started automatically. Upload for AI analysis when ready.");
+        cameraBtn.disabled = false;
+        mePlayerId = null;
+        recordMessage("Recording stopped. Original video download started. Automatic cloud upload and AI analysis are starting now.");
+        // Camera recordings go straight to cloud processing after finalisation.
+        // Player selection remains optional and must not block automatic analysis.
+        await uploadVideoForAnalysis(recordedVideoBlob, lastUploadFilename, lastSavedLocalMatchId);
       };
       mediaRecorder.start(2000);
       startAnnotatedRecording();
