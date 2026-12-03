@@ -16,7 +16,7 @@ class V3ReleaseContractTests(unittest.TestCase):
         cls.runbook = (ROOT / "V3_RELEASE_RUNBOOK.md").read_text(encoding="utf-8")
 
     def test_v3p_upload_queue_and_v3_cloud_calls_enabled(self):
-        self.assertRegex(self.frontend, r'const APP_VERSION = "3n"\s*;')
+        self.assertRegex(self.frontend, r'const APP_VERSION = "3s"\s*;')
         self.assertRegex(self.frontend, r"const CLOUD_FEATURES_ENABLED = true\s*;")
         self.assertIn("/api/v1/uploads", self.frontend)
         self.assertIn("badminton-cloud-api-v3-330288568190.asia-southeast1.run.app", self.frontend)
