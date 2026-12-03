@@ -3048,24 +3048,44 @@ cameraBtn.addEventListener("click", async () => {
     const videoConstraints = selectedCameraDeviceId
       ? { deviceId: { exact: selectedCameraDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
       : { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } };
+    // Open the camera and microphone independently. Some Android devices reject
+    // a combined camera+microphone request even when both devices work alone.
+    let cameraStream;
     try {
-      // Request microphone audio for the original recording. If microphone
-      // permission/device access fails, keep camera-only recording available.
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
         video: videoConstraints
       });
-    } catch (audioOrCameraError) {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraints });
-        cameraCapabilityStatus.textContent = "Camera connected without microphone audio. Check microphone permission if you want match sound.";
-      } catch (selectedCameraError) {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
-        });
-        cameraCapabilityStatus.textContent = "Using the default rear camera. The selected camera could not be opened.";
-      }
+    } catch (selectedCameraError) {
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
+      });
+      cameraCapabilityStatus.textContent = "Using the default rear camera. The selected camera could not be opened.";
+    }
+
+    let microphoneStream = null;
+    try {
+      microphoneStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        video: false
+      });
+    } catch (microphoneError) {
+      cameraCapabilityStatus.textContent = "Camera connected, but microphone access failed. Allow microphone permission in your browser/site settings and restart the camera.";
+    }
+
+    // MediaRecorder receives one combined stream containing the original
+    // camera video track and (when permitted) the microphone audio track.
+    stream = new MediaStream([
+      ...cameraStream.getVideoTracks(),
+      ...(microphoneStream ? microphoneStream.getAudioTracks() : [])
+    ]);
+
+    const microphoneTracks = stream.getAudioTracks();
+    if (microphoneTracks.length && microphoneTracks.some(track => track.readyState === "live" && track.enabled)) {
+      cameraCapabilityStatus.textContent = "Camera and microphone connected. Match audio will be included in the recording.";
+    } else if (!cameraCapabilityStatus.textContent.includes("microphone access failed")) {
+      cameraCapabilityStatus.textContent = "Camera connected without microphone audio. Check browser microphone permission.";
     }
 
     // Register the metadata listener before attaching the stream so a fast
