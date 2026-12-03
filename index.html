@@ -645,12 +645,13 @@ main > section.panel:last-of-type { grid-area:detection; }
   <p class="calibration-help" id="cloudStatus">Connecting to analysis service automatically…</p>
   <div id="cloudResults" class="calibration-help" style="display:none;margin-top:10px;padding:12px;background:#081426;border-radius:9px"></div>
   <button id="retryUploadBtn" type="button" class="secondary" style="display:none;margin-top:10px">Retry cloud upload</button>
-  <div id="localBackupActions" hidden aria-hidden="true">
-    <button id="saveVideoBtn" type="button" disabled></button>
-    <button id="shareVideoBtn" type="button" disabled></button>
-    <button id="saveMovementBtn" type="button" disabled></button>
-    <button id="saveAnnotatedBtn" type="button" disabled></button>
-    <p id="localBackupStatus"></p>
+  <div id="localBackupActions" style="display:none;margin-top:12px;padding:12px;background:#081426;border:1px solid var(--border);border-radius:10px">
+    <strong>Original recording backup</strong>
+    <p id="localBackupStatus" class="status">Your original recording is being saved on this device.</p>
+    <button id="saveVideoBtn" type="button" disabled>Save video to Downloads</button>
+    <button id="shareVideoBtn" type="button" disabled>Share original video</button>
+    <button id="saveMovementBtn" type="button" disabled>Save movement data</button>
+    <button id="saveAnnotatedBtn" type="button" disabled>Save AI detection video</button>
   </div>
   <div id="meSelectionPanel" style="display:none;margin-top:14px;padding:14px;background:#081426;border:1px solid var(--border);border-radius:10px">
     <h2 style="margin-bottom:6px">Which one is you?</h2>
@@ -1439,7 +1440,8 @@ document.getElementById("saveVideoBtn").addEventListener("click", () => {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-  localBackupStatus.textContent = "Video download requested. Check your device's Downloads folder.";
+  localBackupStatus.textContent = "Download requested. Check your device's Downloads folder; your browser may ask where to save the file.";
+  recordMessage("Video download requested. Check your device's Downloads folder.");
 });
 saveAnnotatedBtn.addEventListener("click", async () => {
   if (!annotatedVideoBlob || !annotatedVideoBlob.size) {
@@ -3652,16 +3654,23 @@ startRecordBtn.addEventListener("click", async () => {
         lastUploadFilename = `badminton_match_${Date.now()}.${extension}`;
         document.getElementById("uploadRecordedBtn").disabled = !recordedVideoBlob.size;
         await annotatedRecordingReady;
+        const backupPanel = document.getElementById("localBackupActions");
+        const saveVideoButton = document.getElementById("saveVideoBtn");
+        backupPanel.style.display = "block";
+        saveVideoButton.disabled = !recordedVideoBlob.size;
         try {
           lastSavedLocalMatchId = await saveOriginalMatchLocally(recordedVideoBlob, lastUploadFilename, buildMovementOutput(), "camera");
           await refreshLocalMatchLibrary();
-          cloudStatus.textContent = "Original video automatically saved on this device. Preparing automatic cloud analysis…";
+          localBackupStatus.textContent = "Saved in Local Match Library on this device. Tap “Save video to Downloads” below to also keep a copy in your phone's Downloads folder.";
+          cloudStatus.textContent = "Original video saved locally. Preparing automatic cloud analysis…";
+          recordMessage("Recording saved in Local Match Library. You can also save a copy to Downloads below. Automatic cloud upload is starting.");
         } catch (saveError) {
           console.warn("Automatic local save failed; continuing with cloud upload:", saveError);
           lastSavedLocalMatchId = null;
-          cloudStatus.textContent = "Local backup could not be saved. Continuing with cloud upload; keep this page open until upload finishes.";
+          localBackupStatus.textContent = "Could not save to Local Match Library: " + saveError.message + ". Use Save video to Downloads below as a manual backup.";
+          cloudStatus.textContent = "Local backup failed. Continuing with cloud upload; keep this page open until upload finishes.";
+          recordMessage("Recording finished, but local backup failed. Save the video to Downloads using the button below.");
         }
-        autoSaveOriginalRecording();
         cloudResults.style.display = "block";
         cloudResults.textContent = `Video captured: ${formatBytes(recordedVideoBlob.size)} · ${recordedFrames.length} movement frames. Automatically uploading for AI analysis…`;
         cameraBtn.textContent = "Start Recording";
