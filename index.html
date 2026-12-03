@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#081426">
-<title>Badminton AI Coach V3t</title>
+<title>Badminton AI Coach V3u</title>
 
 <style>
 :root {
@@ -429,7 +429,7 @@ main > section.panel:last-of-type { grid-area:detection; }
         <p>Match recording · AI analysis · Performance insights</p>
       </div>
     </div>
-    <div class="header-meta"><span class="version-pill" id="appVersionLabel">Version loading…</span><span class="build-label">V3t RELEASE</span></div>
+    <div class="header-meta"><span class="version-pill" id="appVersionLabel">Version loading…</span><span class="build-label">V3u RELEASE</span></div>
   </div>
   <nav class="quick-nav" aria-label="Quick navigation">
     <a href="#liveRecordPanel">Live Record</a>
@@ -756,7 +756,7 @@ main > section.panel:last-of-type { grid-area:detection; }
 </main>
 
 <footer>
-  Badminton AI Coach · V3t
+  Badminton AI Coach · V3u
 </footer>
 
 <script type="module">
@@ -803,7 +803,7 @@ const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const coachingInsights = document.getElementById("coachingInsights");
 const APP_VERSION = "3t";
-document.getElementById("appVersionLabel").textContent = "Version 3t";
+document.getElementById("appVersionLabel").textContent = "Version 3u";
 const CLOUD_FEATURES_ENABLED = true;
 let selectedCameraDeviceId = "";
 let activeSessionId = localStorage.getItem("badmintonActiveSessionId") || null;
@@ -3170,6 +3170,10 @@ cameraBtn.addEventListener("click", async () => {
     status("Camera is open. Loading player detection…");
     animationId = requestAnimationFrame(detectLoop);
 
+    // V3u: enabling the camera is the single action that starts the match recording.
+    // Start immediately after the live preview is ready; AI model loading continues in parallel.
+    startRecordBtn.click();
+
     try {
       await loadAI();
       if (cameraRunning) status("Camera and AI ready. Detecting players...");
@@ -3650,6 +3654,9 @@ startRecordBtn.addEventListener("click", async () => {
       mediaRecorder.onstop = async () => {
         const type = mediaRecorder.mimeType || "video/webm";
         recordedVideoBlob = new Blob(recordedVideoChunks, { type });
+        // V3u: attempt the browser download immediately when recording finalises.
+        // Keep the visible Download fallback because mobile browsers may block background downloads.
+        const downloadRequested = autoSaveOriginalRecording();
         const extension = type.includes("mp4") ? "mp4" : "webm";
         lastUploadFilename = `badminton_match_${Date.now()}.${extension}`;
         document.getElementById("uploadRecordedBtn").disabled = !recordedVideoBlob.size;
@@ -3661,7 +3668,7 @@ startRecordBtn.addEventListener("click", async () => {
         try {
           lastSavedLocalMatchId = await saveOriginalMatchLocally(recordedVideoBlob, lastUploadFilename, buildMovementOutput(), "camera");
           await refreshLocalMatchLibrary();
-          localBackupStatus.textContent = "Saved in Local Match Library on this device. Tap “Save video to Downloads” below to also keep a copy in your phone's Downloads folder.";
+          localBackupStatus.textContent = "Saved in Local Match Library on this device. Automatic Downloads request: " + (downloadRequested ? "sent — check your Downloads folder." : "not available; use the Download button below.");
           cloudStatus.textContent = "Original video saved locally. Preparing automatic cloud analysis…";
           recordMessage("Recording saved in Local Match Library. You can also save a copy to Downloads below. Automatic cloud upload is starting.");
         } catch (saveError) {
