@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#081426">
-<title>Badminton AI Coach V3r</title>
+<title>Badminton AI Coach V3s</title>
 
 <style>
 :root {
@@ -429,7 +429,7 @@ main > section.panel:last-of-type { grid-area:detection; }
         <p>Match recording · AI analysis · Performance insights</p>
       </div>
     </div>
-    <div class="header-meta"><span class="version-pill" id="appVersionLabel">Version loading…</span><span class="build-label">V3r RELEASE</span></div>
+    <div class="header-meta"><span class="version-pill" id="appVersionLabel">Version loading…</span><span class="build-label">V3s RELEASE</span></div>
   </div>
   <nav class="quick-nav" aria-label="Quick navigation">
     <a href="#liveRecordPanel">Live Record</a>
@@ -496,7 +496,10 @@ main > section.panel:last-of-type { grid-area:detection; }
 <section class="panel" id="matchHistoryPanel">
   <h2>Match History</h2>
   <p class="calibration-help">Matches are grouped into cloud sessions. Each match has its own analysis job and results.</p>
-  <button id="newSessionBtn" class="secondary" type="button">Start New Session</button>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button id="newSessionBtn" class="secondary" type="button" style="width:auto;flex:1;margin-top:0">Start New Session</button>
+    <button id="clearOldSessionsBtn" class="danger" type="button" style="width:auto;flex:0 0 auto;margin-top:0;padding:9px 12px;min-height:38px;font-size:12px">Clear Old Sessions</button>
+  </div>
   <p class="calibration-help" id="sessionStatus">Connecting to match history…</p>
   <div id="matchHistoryList" class="calibration-help"></div>
   <h3 style="margin:16px 0 8px">Saved on this device</h3>
@@ -751,7 +754,7 @@ main > section.panel:last-of-type { grid-area:detection; }
 </main>
 
 <footer>
-  Badminton AI Coach · V3r
+  Badminton AI Coach · V3s
 </footer>
 
 <script type="module">
@@ -797,8 +800,8 @@ const shotAnalysisResults = document.getElementById("shotAnalysisResults");
 const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const coachingInsights = document.getElementById("coachingInsights");
-const APP_VERSION = "3r";
-document.getElementById("appVersionLabel").textContent = "Version 3r";
+const APP_VERSION = "3s";
+document.getElementById("appVersionLabel").textContent = "Version 3s";
 const CLOUD_FEATURES_ENABLED = true;
 let selectedCameraDeviceId = "";
 let activeSessionId = localStorage.getItem("badmintonActiveSessionId") || null;
@@ -1546,6 +1549,33 @@ async function viewCloudMatchResult(jobId) {
     if (status) status.textContent = error.message || "Could not load saved match results.";
   }
 }
+
+document.getElementById("clearOldSessionsBtn")?.addEventListener("click", async () => {
+  if (!CLOUD_FEATURES_ENABLED) return;
+  const button = document.getElementById("clearOldSessionsBtn");
+  const status = document.getElementById("sessionStatus");
+  if (!confirm("Delete all old cloud sessions and their stored match files? Your current active session will be kept. Sessions with uploads or analysis still running will be skipped.")) return;
+  button.disabled = true;
+  button.textContent = "Clearing…";
+  try {
+    const response = await fetch(CLOUD_API_BASE + "/api/v1/sessions/clear-old", {
+      method:"POST", headers:cloudHeaders()
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || "Could not clear old sessions.");
+    const jobs = JSON.parse(localStorage.getItem(ANALYSIS_JOBS_STORAGE_KEY) || "{}");
+    (data.deleted_job_ids || []).forEach(id => { delete jobs[id]; });
+    localStorage.setItem(ANALYSIS_JOBS_STORAGE_KEY, JSON.stringify(jobs));
+    status.textContent = "Cleared " + data.deleted_sessions + " old session(s) and " + data.deleted_matches + " match record(s)." +
+      (data.skipped_sessions ? " Kept " + data.skipped_sessions + " session(s) with active processing." : "");
+    await refreshMatchHistory();
+  } catch (error) {
+    status.textContent = error.message || "Could not clear old sessions.";
+  } finally {
+    button.disabled = false;
+    button.textContent = "Clear Old Sessions";
+  }
+});
 
 async function refreshMatchHistory() {
   if (!CLOUD_FEATURES_ENABLED) {
