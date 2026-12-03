@@ -1,4 +1,4 @@
-name: Deploy V2 and V3 to GitHub Pages
+name: Deploy V2 and V3 to GitHub Pages # V3t publish
 
 on:
   push:
