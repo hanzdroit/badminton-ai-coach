@@ -149,7 +149,7 @@ def get_session(session_id: str):
     return read_session(session_id)
 
 @app.post("/api/v1/sessions/clear-old")
-def clear_old_sessions():
+def clear_old_sessions(active_session_id: str = ""):
     """Delete old completed/failed cloud sessions, preserving the active browser session and any in-flight jobs."""
     active_statuses = {"uploading", "queued", "processing"}
     deleted_sessions = 0
@@ -164,7 +164,7 @@ def clear_old_sessions():
         except Exception:
             continue
         session_id = str(session_data.get("session_id", ""))
-        if not session_id:
+        if not session_id or session_id == active_session_id:
             continue
         matches = session_data.get("matches", []) or []
         jobs = []
