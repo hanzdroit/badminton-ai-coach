@@ -5,7 +5,7 @@
 - Source branch: `v3-development`.
 - V2.9b remains on `main` and must not be overwritten during V3 rollout.
 - V3 images use separate Artifact Registry image names:
-  - `badminton-cloud-api-v3:v3a`
+  - `badminton-cloud-api-v3:v3s`
   - `tracknet-worker-v3:v3a`
 - The V3 API must be deployed as a separate Cloud Run service, e.g. `badminton-cloud-api-v3`.
 - The V3 worker must be a separate Cloud Run Job, e.g. `badminton-tracknet-worker-v3`.
@@ -88,7 +88,7 @@ Deploy the API as a new service. Replace the service-account placeholder with th
 
 ```bash
 gcloud run deploy badminton-cloud-api-v3 \
-  --image asia-southeast1-docker.pkg.dev/project-488b8f09-7f1b-4d58-a6f/badminton-ai/badminton-cloud-api-v3:v3a \
+  --image asia-southeast1-docker.pkg.dev/project-488b8f09-7f1b-4d58-a6f/badminton-ai/badminton-cloud-api-v3:v3s \
   --region asia-southeast1 \
   --service-account YOUR_EXISTING_API_RUNTIME_SERVICE_ACCOUNT \
   --allow-unauthenticated \
