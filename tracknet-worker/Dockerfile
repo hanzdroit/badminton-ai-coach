@@ -12,7 +12,9 @@ RUN pip install -r requirements.txt
 ARG TRACKNET_REPO=https://github.com/qaz812345/TrackNetV3.git
 RUN git clone --depth 1 ${TRACKNET_REPO} /opt/TrackNetV3
 COPY patch_cpu.py /opt/worker/patch_cpu.py
-RUN python /opt/worker/patch_cpu.py /opt/TrackNetV3/predict.py
+COPY patch_memory.py /opt/worker/patch_memory.py
+RUN python /opt/worker/patch_cpu.py /opt/TrackNetV3/predict.py \
+    && python /opt/worker/patch_memory.py /opt/TrackNetV3/dataset.py
 
 COPY worker.py /opt/worker/worker.py
 ENV TRACKNET_DIR=/opt/TrackNetV3 CHECKPOINT_DIR=/tmp/checkpoints WORK_DIR=/tmp/badminton-job
