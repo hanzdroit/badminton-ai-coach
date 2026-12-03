@@ -835,18 +835,30 @@ let activeInputMode = "camera";
 let cameraRunning = false;
 let isRecording = false;
 let animationId = null;
-// V3n: do not request a Screen Wake Lock. The phone may lock naturally
-// according to the user's device settings; advise keeping the app visible.
-
+// V3t: keep the display awake for the full recording, and reacquire the
+// Screen Wake Lock if Android/Chrome releases it while the page is visible.
 let recordingWakeLock = null;
+let wakeLockRetryPending = false;
 
 async function keepScreenAwake() {
-  if (!isRecording || !("wakeLock" in navigator)) return false;
+  if (!isRecording || document.visibilityState !== "visible") return false;
+  if (!("wakeLock" in navigator) || !navigator.wakeLock?.request) return false;
   try {
     if (recordingWakeLock && !recordingWakeLock.released) return true;
     recordingWakeLock = await navigator.wakeLock.request("screen");
     recordingWakeLock.addEventListener("release", () => {
       recordingWakeLock = null;
+      if (isRecording && document.visibilityState === "visible" && !wakeLockRetryPending) {
+        wakeLockRetryPending = true;
+        window.setTimeout(async () => {
+          wakeLockRetryPending = false;
+          if (isRecording && document.visibilityState === "visible") {
+            const restored = await keepScreenAwake();
+            if (!restored) cameraCapabilityStatus.textContent =
+              "Screen lock prevention was interrupted. Keep this page open and check Android battery/browser settings.";
+          }
+        }, 300);
+      }
     }, { once: true });
     return true;
   } catch (error) {
@@ -3662,6 +3674,9 @@ startRecordBtn.addEventListener("click", async () => {
         await uploadVideoForAnalysis(recordedVideoBlob, lastUploadFilename, lastSavedLocalMatchId);
       };
       mediaRecorder.start(2000);
+      // Request again once MediaRecorder is running; the first request is
+      // made directly from the user's Start Recording tap.
+      await keepScreenAwake();
       startAnnotatedRecording();
     } catch (error) {
       isRecording = false;
