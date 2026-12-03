@@ -16,11 +16,11 @@ class V3ReleaseContractTests(unittest.TestCase):
         cls.runbook = (ROOT / "V3_RELEASE_RUNBOOK.md").read_text(encoding="utf-8")
 
     def test_v3p_upload_queue_and_v3_cloud_calls_enabled(self):
-        self.assertRegex(self.frontend, r'const APP_VERSION = "3s"\s*;')
+        self.assertRegex(self.frontend, r'const APP_VERSION = "3t"\s*;')
         self.assertRegex(self.frontend, r"const CLOUD_FEATURES_ENABLED = true\s*;")
         self.assertIn("/api/v1/uploads", self.frontend)
         self.assertIn("badminton-cloud-api-v3-330288568190.asia-southeast1.run.app", self.frontend)
-        self.assertIn('textContent = "Version 3s"', self.frontend)
+        self.assertIn('textContent = "Version 3t"', self.frontend)
         self.assertIn("processUploadQueue", self.frontend)
         self.assertIn("queueStatus", self.frontend)
         self.assertIn("movementData: movementData || null", self.frontend)
@@ -64,8 +64,8 @@ class V3ReleaseContractTests(unittest.TestCase):
     def test_release_runbook_requires_separate_v3_services(self):
         self.assertIn("badminton-cloud-api-v3", self.runbook)
         self.assertIn('os.getenv("TRACKNET_JOB_NAME", "badminton-tracknet-worker-v3")', self.api)
-        self.assertIn('movement.get("version") not in (None,"3a","3b","3c","3d","3e","3f","3g","3h","3i","3j","3k","3l","3m","3n","3s","3.0-dev","2.9b")', self.api)
-        self.assertIn("_TAG: v3s", self.api_build)
+        self.assertIn('movement.get("version") not in (None,"3a","3b","3c","3d","3e","3f","3g","3h","3i","3j","3k","3l","3m","3n","3s","3t","3.0-dev","2.9b")', self.api)
+        self.assertIn("_TAG: v3t", self.api_build)
         self.assertIn("_TAG: v3a", self.worker_build)
         self.assertIn("badminton-tracknet-worker-v3", self.runbook)
         self.assertIn("Do not point it at the existing V2.9b service", self.runbook)
