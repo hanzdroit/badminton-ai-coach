@@ -148,6 +148,67 @@ def list_sessions():
 def get_session(session_id: str):
     return read_session(session_id)
 
+@app.post("/api/v1/sessions/clear-old")
+def clear_old_sessions():
+    """Delete old completed/failed cloud sessions, preserving the active browser session and any in-flight jobs."""
+    active_statuses = {"uploading", "queued", "processing"}
+    deleted_sessions = 0
+    deleted_matches = 0
+    skipped_sessions = 0
+    deleted_job_ids = []
+    for session_blob in list(bucket.list_blobs(prefix="sessions/")):
+        if not session_blob.name.endswith(".json"):
+            continue
+        try:
+            session_data = json.loads(session_blob.download_as_text())
+        except Exception:
+            continue
+        session_id = str(session_data.get("session_id", ""))
+        if not session_id:
+            continue
+        matches = session_data.get("matches", []) or []
+        jobs = []
+        session_has_active_job = False
+        for match in matches:
+            job_id = match.get("job_id")
+            if not job_id:
+                continue
+            try:
+                job = read_job(job_id)
+            except HTTPException as exc:
+                if exc.status_code == 404:
+                    continue
+                raise
+            jobs.append(job)
+            if job.get("status") in active_statuses:
+                session_has_active_job = True
+        if session_has_active_job:
+            skipped_sessions += 1
+            continue
+        for job in jobs:
+            job_id = job.get("job_id")
+            if not job_id:
+                continue
+            input_uri = job.get("input_uri", "")
+            prefix = f"gs://{BUCKET_NAME}/"
+            if input_uri.startswith(prefix):
+                bucket.blob(input_uri[len(prefix):]).delete()
+            for object_name in (job.get("movement_path"), f"shares/{job_id}.mp4"):
+                if object_name:
+                    bucket.blob(object_name).delete()
+            output_uri = job.get("output_uri", "")
+            if output_uri.startswith(prefix):
+                output_prefix = output_uri[len(prefix):].rstrip("/") + "/"
+                for result_blob in list(bucket.list_blobs(prefix=output_prefix)):
+                    result_blob.delete()
+            bucket.blob(job_doc_path(job_id)).delete()
+            deleted_job_ids.append(job_id)
+            deleted_matches += 1
+        session_blob.delete()
+        deleted_sessions += 1
+    return {"deleted_sessions": deleted_sessions, "deleted_matches": deleted_matches,
+            "skipped_sessions": skipped_sessions, "deleted_job_ids": deleted_job_ids}
+
 @app.post("/api/v1/uploads")
 def create_upload(session_id: str = Form(...), filename: str = Form("match.webm"),
                   size_bytes: int = Form(...), content_type: str = Form("application/octet-stream"),
