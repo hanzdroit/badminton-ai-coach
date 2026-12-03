@@ -148,6 +148,7 @@ def list_sessions():
 def get_session(session_id: str):
     return read_session(session_id)
 
+ # V3s maintenance endpoint: preserve the active session and skip in-flight analysis jobs.
 @app.post("/api/v1/sessions/clear-old")
 def clear_old_sessions(active_session_id: str = ""):
     """Delete old completed/failed cloud sessions, preserving the active browser session and any in-flight jobs."""
