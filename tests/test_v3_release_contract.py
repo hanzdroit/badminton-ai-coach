@@ -65,7 +65,7 @@ class V3ReleaseContractTests(unittest.TestCase):
         self.assertIn("badminton-cloud-api-v3", self.runbook)
         self.assertIn('os.getenv("TRACKNET_JOB_NAME", "badminton-tracknet-worker-v3")', self.api)
         self.assertIn('movement.get("version") not in (None,"3a","3b","3c","3d","3e","3f","3g","3h","3i","3j","3k","3l","3m","3n","3s","3.0-dev","2.9b")', self.api)
-        self.assertIn("_TAG: v3a", self.api_build)
+        self.assertIn("_TAG: v3s", self.api_build)
         self.assertIn("_TAG: v3a", self.worker_build)
         self.assertIn("badminton-tracknet-worker-v3", self.runbook)
         self.assertIn("Do not point it at the existing V2.9b service", self.runbook)
