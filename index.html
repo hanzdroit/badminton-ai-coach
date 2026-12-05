@@ -2908,19 +2908,33 @@ function renderMatchAnalytics(data) {
       stat.last={x:court.x,y:court.y,t:Number(frame.t)};
     }
   }
-  const movementRows=Object.entries(playerStats).sort((a,b)=>a[0].localeCompare(b[0])).map(([id,stat])=>"<div style='padding:7px 0;border-bottom:1px solid var(--border)'><strong>"+id+"</strong> · "+stat.samples+" court samples · "+stat.distance.toFixed(1)+" m estimated movement<div style='font-size:11px;color:var(--muted)'>Front "+stat.front+" / Back "+stat.back+" · Left "+stat.left+" / Right "+stat.right+" samples</div></div>").join("");
+  const screenStats={};
+  if(!Object.keys(playerStats).length){
+    for(const frame of movementFrames) for(const player of (frame.players||[])){
+      const pos=player.feet||player;
+      if(!Number.isFinite(pos.x)||!Number.isFinite(pos.y)) continue;
+      if(!screenStats[player.id]) screenStats[player.id]={samples:0,front:0,back:0,left:0,right:0};
+      const stat=screenStats[player.id]; stat.samples++;
+      if(pos.y<0.5) stat.front++; else stat.back++;
+      if(pos.x<0.5) stat.left++; else stat.right++;
+    }
+  }
+  const usingScreenStats=!Object.keys(playerStats).length && Object.keys(screenStats).length>0;
+  const statsForDisplay=usingScreenStats?screenStats:playerStats;
+  const movementRows=Object.entries(statsForDisplay).sort((a,b)=>a[0].localeCompare(b[0])).map(([id,stat])=>"<div style='padding:7px 0;border-bottom:1px solid var(--border)'><strong>"+id+"</strong> · "+stat.samples+" court samples · "+stat.distance.toFixed(1)+" m estimated movement<div style='font-size:11px;color:var(--muted)'>Front "+stat.front+" / Back "+stat.back+" · Left "+stat.left+" / Right "+stat.right+" samples</div></div>").join("");
   const insightItems=[];
-  for(const [id,stat] of Object.entries(playerStats).sort((a,b)=>a[0].localeCompare(b[0]))){
-    if(stat.samples<30) continue;
+  const insightStats=usingScreenStats?screenStats:playerStats;
+  for(const [id,stat] of Object.entries(insightStats).sort((a,b)=>a[0].localeCompare(b[0]))){
+    if(stat.samples<(usingScreenStats?10:30)) continue;
     const frontShare=stat.front/stat.samples, leftShare=stat.left/stat.samples;
     const dominantHalf=Math.max(frontShare,1-frontShare);
     const dominantSide=Math.max(leftShare,1-leftShare);
     if(dominantHalf>=0.72) insightItems.push("<li><strong>"+id+": court-depth distribution is concentrated.</strong> "+Math.round(dominantHalf*100)+"% of sampled positions were in one half. Review whether the player is recovering to a balanced base after moving forward or backward.</li>");
     if(dominantSide>=0.78) insightItems.push("<li><strong>"+id+": lateral coverage is uneven in this recording.</strong> "+Math.round(dominantSide*100)+"% of samples were on one side. Review footwork and recovery positioning, while checking whether the camera view or match tactics explain the pattern.</li>");
   }
-  if(!insightItems.length) insightItems.push("<li>Not enough calibrated movement or continuous shuttle data for meaningful coaching observations yet. Record with a fixed camera, complete four-corner court calibration, and aim to keep all players and the shuttle visible.</li>");
+  if(!insightItems.length) insightItems.push("<li>Not enough reliable player-position samples for coaching observations. Keep the full court and all players visible, and use a fixed camera angle.</li>");
   coachingInsights.innerHTML="<ul style='padding-left:18px;margin:6px 0'>"+insightItems.join("")+"</ul><p style='font-size:11px;color:var(--muted)'>These are data-driven review prompts, not automatic diagnoses of technique or tactics. Confirm each observation by watching the rally footage.</p>";
-  playerMovementSummary.innerHTML=movementRows || "No calibrated player-foot positions were stored. Complete court calibration before recording to generate player coverage and distance summaries.";
+  playerMovementSummary.innerHTML=movementRows || "No player-position samples were stored. Run MediaPipe analysis or record with player detection enabled.";
   const width=Number(shuttle.video_width || 0), height=Number(shuttle.video_height || 0);
   const courtWidth=Number(calibration.courtWidthMetres || COURT_WIDTH_M);
   const courtLength=Number(calibration.courtLengthMetres || COURT_LENGTH_M);
