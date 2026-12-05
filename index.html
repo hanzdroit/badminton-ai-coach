@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#081426">
-<title>Badminton AI Coach V3u</title>
+<title>Badminton AI Coach V3w</title>
 
 <style>
 :root {
@@ -497,6 +497,85 @@ main > section.panel:last-of-type { grid-area:detection; }
   #liveRecordPanel .camera-wrap { min-height:175px; }
 }
 
+
+/* V3w recording-first interface refresh */
+#scoringPanel { grid-area:scoring; }
+#matchSetupPanel { grid-area:setup; }
+#liveRecordPanel { grid-area:live; }
+#recordingUploadPanel { grid-area:recording; }
+#existingVideoPanel { grid-area:upload; }
+#matchHistoryPanel { grid-area:history; }
+#matchAnalyticsPanel { grid-area:analytics; }
+#heatmapPanel { grid-area:heatmap; }
+#advancedSettings { grid-area:advanced; }
+
+#matchSetupPanel h2::before,
+#liveRecordPanel h2::before,
+#recordingUploadPanel h2::before {
+ display:block; margin-bottom:7px; color:var(--accent-blue);
+ font-size:10px; font-weight:800; letter-spacing:1.25px;
+}
+#matchSetupPanel h2::before { content:"STEP 1 · PREPARE"; }
+#liveRecordPanel h2::before { content:"STEP 2 · RECORD"; }
+#recordingUploadPanel h2::before { content:"STEP 3 · SAVE & ANALYSE"; }
+#liveRecordPanel { border-color:rgba(114,180,255,.48); }
+#liveRecordPanel .camera-wrap { min-height:260px; }
+#liveRecordPanel #cameraBtn {
+ min-height:58px; font-size:17px; font-weight:800;
+ letter-spacing:.15px; width:100%;
+}
+#liveRecordPanel #cameraBtn.danger {
+ background:linear-gradient(135deg,#d84b58,#9e2938);
+ box-shadow:0 0 0 3px rgba(216,75,88,.16);
+}
+#liveRecordPanel .stats { margin-top:12px; }
+#liveRecordPanel .stat span { font-size:11px; }
+.camera-options {
+ margin-top:12px; padding:11px 12px; border:1px solid var(--border);
+ border-radius:11px; background:#081426;
+}
+.camera-options summary { cursor:pointer; color:var(--accent-blue); font-size:13px; font-weight:700; }
+.camera-options[open] { padding-bottom:14px; }
+.camera-options .camera-controls { margin-top:12px; }
+#cameraStatus { padding:12px 13px; border-radius:10px; background:#081426; }
+#recordingUploadPanel #startRecordBtn,
+#recordingUploadPanel #stopRecordBtn { display:none !important; }
+#recordingUploadPanel #uploadRecordedBtn { min-height:48px; }
+#matchHistoryPanel, #existingVideoPanel, #scoringPanel,
+#matchAnalyticsPanel, #heatmapPanel, #advancedSettings { scroll-margin-top:16px; }
+
+@media (min-width:821px) {
+ main {
+  grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);
+  grid-template-areas:
+   "setup live"
+   "scoring live"
+   "recording recording"
+   "upload history"
+   "analytics heatmap"
+   "advanced advanced"
+   "detection detection";
+  align-items:start;
+ }
+}
+@media (max-width:820px) {
+ main {
+  display:grid; grid-template-columns:minmax(0,1fr);
+  grid-template-areas:
+   "setup" "live" "recording" "upload" "history"
+   "analytics" "heatmap" "scoring" "advanced" "detection";
+  gap:12px;
+ }
+ #liveRecordPanel .camera-wrap { min-height:190px; }
+ #recordingUploadPanel #localBackupActions button { width:100%; margin-right:0; }
+}
+@media (max-width:440px) {
+ #liveRecordPanel .camera-wrap { min-height:175px; }
+ #liveRecordPanel #cameraBtn { min-height:56px; }
+ #matchSetupPanel h2::before, #liveRecordPanel h2::before,
+ #recordingUploadPanel h2::before { font-size:9px; }
+}
+
 </style>
 </head>
 
@@ -511,11 +590,11 @@ main > section.panel:last-of-type { grid-area:detection; }
         <p>Match recording · AI analysis · Performance insights</p>
       </div>
     </div>
-    <div class="header-meta"><span class="version-pill" id="appVersionLabel">Version loading…</span><span class="build-label">V3u RELEASE</span></div>
+    <div class="header-meta"><span class="version-pill" id="appVersionLabel">Version loading…</span><span class="build-label">V3w RELEASE</span></div>
   </div>
   <nav class="quick-nav" aria-label="Quick navigation">
-    <a href="#liveRecordPanel">Live Record</a>
-    <a href="#existingVideoPanel">Upload Video</a>
+    <a href="#liveRecordPanel">Record Match</a>
+    <a href="#existingVideoPanel">Analyse Video</a>
     <a href="#matchHistoryPanel">Match History</a>
     <a href="#matchAnalyticsPanel">Analytics</a>
   </nav>
@@ -524,7 +603,7 @@ main > section.panel:last-of-type { grid-area:detection; }
 <main>
 
 <section class="panel" id="matchSetupPanel">
-  <h2>Match Setup</h2>
+  <h2>Prepare Your Match</h2>
 
   <label>Match Type</label>
   <select id="matchType">
@@ -603,15 +682,15 @@ main > section.panel:last-of-type { grid-area:detection; }
 </section>
 
 <section class="panel" id="existingVideoPanel">
-  <h2>Upload Existing Video</h2>
-  <p class="calibration-help">Choose a badminton video already saved on your phone. It will be uploaded to Cloud Storage and sent to TrackNet for shuttle analysis. Player movement overlays are not available for a video that was not recorded inside this app.</p>
+  <h2>Analyse a Saved Video</h2>
+  <p class="calibration-help">Already have a match video? Select it here to analyse shuttle movement. Player skeleton and movement history are available only when the match was recorded inside this app.</p>
   <input id="existingVideoFile" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v">
   <button id="analyseExistingVideoBtn" type="button">Upload & Analyse Video</button>
   <p id="existingVideoStatus" class="calibration-help">Select a video to start analysis.</p>
 </section>
 
 <section class="panel" id="liveRecordPanel">
-  <h2>Live Recording</h2>
+  <h2>Record Your Match</h2>
 
   <div class="camera-wrap">
     <div class="placeholder" id="placeholder">
@@ -647,7 +726,7 @@ main > section.panel:last-of-type { grid-area:detection; }
     <span class="dot"></span> RECORDING MOVEMENT DATA
   </div>
 
-  <div class="camera-controls">
+  <details class="camera-options"><summary>Camera options · Lens &amp; zoom</summary><div class="camera-controls">
     <label for="cameraDeviceSelect">Camera lens / device</label>
     <select id="cameraDeviceSelect" disabled>
       <option value="">Automatic rear camera</option>
@@ -658,8 +737,8 @@ main > section.panel:last-of-type { grid-area:detection; }
       <option value="">Native camera zoom unavailable</option>
     </select>
     <p class="calibration-help" id="cameraCapabilityStatus">Camera capabilities will appear after activation. A true 0.6x view requires the physical ultrawide lens; digital zoom cannot create it.</p>
-  </div>
-  <button id="cameraBtn">Open Camera</button>
+  </div></details>
+  <button id="cameraBtn">Start Match Recording</button>
   <button id="stopCameraBtn" class="secondary" disabled>
     Stop Camera
   </button>
@@ -838,7 +917,7 @@ main > section.panel:last-of-type { grid-area:detection; }
 </main>
 
 <footer>
-  Badminton AI Coach · V3u
+  Badminton AI Coach · V3w
 </footer>
 
 <script type="module">
@@ -884,8 +963,8 @@ const shotAnalysisResults = document.getElementById("shotAnalysisResults");
 const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const coachingInsights = document.getElementById("coachingInsights");
-const APP_VERSION = "3t";
-document.getElementById("appVersionLabel").textContent = "Version 3u";
+const APP_VERSION = "3w";
+document.getElementById("appVersionLabel").textContent = "Version 3w";
 const CLOUD_FEATURES_ENABLED = true;
 let selectedCameraDeviceId = "";
 let activeSessionId = localStorage.getItem("badmintonActiveSessionId") || null;
@@ -3252,7 +3331,7 @@ cameraBtn.addEventListener("click", async () => {
     status("Camera is open. Loading player detection…");
     animationId = requestAnimationFrame(detectLoop);
 
-    // V3u: enabling the camera is the single action that starts the match recording.
+    // V3w: enabling the camera is the single action that starts the match recording.
     // Start immediately after the live preview is ready; AI model loading continues in parallel.
     startRecordBtn.click();
 
