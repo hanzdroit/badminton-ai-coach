@@ -20,7 +20,7 @@ class V3ReleaseContractTests(unittest.TestCase):
         self.assertRegex(self.frontend, r"const CLOUD_FEATURES_ENABLED = true\s*;")
         self.assertIn("/api/v1/uploads", self.frontend)
         self.assertIn("badminton-cloud-api-v3-330288568190.asia-southeast1.run.app", self.frontend)
-        self.assertIn('textContent = "Version 3w"', self.frontend)
+        self.assertIn('textContent = "Version 3x"', self.frontend)
         self.assertIn("processUploadQueue", self.frontend)
         self.assertIn("queueStatus", self.frontend)
         self.assertIn("movementData: movementData || null", self.frontend)
