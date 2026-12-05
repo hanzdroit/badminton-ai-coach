@@ -2921,7 +2921,7 @@ function renderMatchAnalytics(data) {
   }
   const usingScreenStats=!Object.keys(playerStats).length && Object.keys(screenStats).length>0;
   const statsForDisplay=usingScreenStats?screenStats:playerStats;
-  const movementRows=Object.entries(statsForDisplay).sort((a,b)=>a[0].localeCompare(b[0])).map(([id,stat])=>"<div style='padding:7px 0;border-bottom:1px solid var(--border)'><strong>"+id+"</strong> · "+stat.samples+" court samples · "+stat.distance.toFixed(1)+" m estimated movement<div style='font-size:11px;color:var(--muted)'>Front "+stat.front+" / Back "+stat.back+" · Left "+stat.left+" / Right "+stat.right+" samples</div></div>").join("");
+  const movementRows=Object.entries(statsForDisplay).sort((a,b)=>a[0].localeCompare(b[0])).map(([id,stat])=>"<div style='padding:7px 0;border-bottom:1px solid var(--border)'><strong>"+id+"</strong> · "+stat.samples+(usingScreenStats?" pose samples · screen-relative only":" court samples · "+stat.distance.toFixed(1)+" m estimated movement")<div style='font-size:11px;color:var(--muted)'>Front "+stat.front+" / Back "+stat.back+" · Left "+stat.left+" / Right "+stat.right+" samples</div></div>").join("");
   const insightItems=[];
   const insightStats=usingScreenStats?screenStats:playerStats;
   for(const [id,stat] of Object.entries(insightStats).sort((a,b)=>a[0].localeCompare(b[0]))){
