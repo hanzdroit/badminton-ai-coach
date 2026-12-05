@@ -683,7 +683,9 @@ main > section.panel:last-of-type { grid-area:detection; }
 
 <section class="panel" id="existingVideoPanel">
   <h2>Analyse a Saved Video</h2>
-  <p class="calibration-help">Already have a match video? Select it here to analyse shuttle movement. Player skeleton and movement history are available only when the match was recorded inside this app.</p>
+  <p class="calibration-help">Analyse a saved match with local MediaPipe player tracking and cloud TrackNet shuttle analysis. Pose processing runs on this device; video frames are not uploaded for pose detection.</p>
+  <label for="uploadedSelfPlayer">Which player are you?</label>
+  <select id="uploadedSelfPlayer"><option value="P1">P1</option><option value="P2">P2</option><option value="P3">P3</option><option value="P4">P4</option></select>
   <input id="existingVideoFile" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v">
   <button id="analyseExistingVideoBtn" type="button">Upload & Analyse Video</button>
   <p id="existingVideoStatus" class="calibration-help">Select a video to start analysis.</p>
@@ -886,7 +888,7 @@ main > section.panel:last-of-type { grid-area:detection; }
     <option value="P1">P1</option><option value="P2">P2</option>
     <option value="P3">P3</option><option value="P4">P4</option>
   </select>
-  <button id="generateHeatmapBtn" type="button" class="secondary">Generate Heatmap from Recording</button>
+  <button id="generateHeatmapBtn" type="button" class="secondary">Generate Heatmap from Match Analysis</button>
   <canvas id="heatmapCanvas" width="610" height="1340" style="display:block;width:min(100%,320px);height:auto;margin:14px auto;background:#176b45;border-radius:10px;border:1px solid var(--border)"></canvas>
   <p id="heatmapStatus" class="calibration-help">Record a match with court calibration, then generate the heatmap.</p>
 </section>
@@ -917,7 +919,7 @@ main > section.panel:last-of-type { grid-area:detection; }
 </main>
 
 <footer>
-  Badminton AI Coach · V3w
+  Badminton AI Coach · V3x
 </footer>
 
 <script type="module">
@@ -964,7 +966,7 @@ const playerMovementSummary = document.getElementById("playerMovementSummary");
 const rallyAnalysisResults = document.getElementById("rallyAnalysisResults");
 const coachingInsights = document.getElementById("coachingInsights");
 const APP_VERSION = "3t";
-document.getElementById("appVersionLabel").textContent = "Version 3w";
+document.getElementById("appVersionLabel").textContent = "Version 3x";
 const CLOUD_FEATURES_ENABLED = true;
 let selectedCameraDeviceId = "";
 let activeSessionId = localStorage.getItem("badmintonActiveSessionId") || null;
@@ -1813,6 +1815,50 @@ document.getElementById("newSessionBtn")?.addEventListener("click", async () => 
   catch (error) { document.getElementById("sessionStatus").textContent = error.message; }
 });
 
+// V3x: run MediaPipe Pose Landmarker locally on uploaded match video.
+// One sample per second balances useful coverage with phone CPU and memory limits.
+async function analyseUploadedVideoLocally(file, statusElement) {
+  if (!landmarker) await loadAI();
+  const url = URL.createObjectURL(file);
+  const sourceVideo = document.createElement("video");
+  sourceVideo.preload = "auto"; sourceVideo.muted = true; sourceVideo.playsInline = true; sourceVideo.src = url;
+  const waitFor = eventName => new Promise((resolve,reject) => {
+    const onEvent = () => { cleanup(); resolve(); };
+    const onError = () => { cleanup(); reject(new Error("The selected video could not be decoded by this browser.")); };
+    const cleanup = () => { sourceVideo.removeEventListener(eventName,onEvent); sourceVideo.removeEventListener("error",onError); };
+    sourceVideo.addEventListener(eventName,onEvent,{once:true}); sourceVideo.addEventListener("error",onError,{once:true});
+  });
+  try {
+    const metadata = waitFor("loadedmetadata"); sourceVideo.load(); await metadata;
+    if (!Number.isFinite(sourceVideo.duration) || sourceVideo.duration <= 0) throw new Error("Video duration could not be read.");
+    const duration = sourceVideo.duration, previousTracks = tracks, frames = [];
+    tracks = []; let sample = 0, lastTimestamp = -1;
+    try {
+      while (sample <= duration) {
+        if (statusElement) statusElement.textContent = "MediaPipe player analysis: " + Math.min(100,Math.round(sample / duration * 100)) + "% · " + Math.floor(sample) + "s / " + Math.ceil(duration) + "s";
+        if (Math.abs(sourceVideo.currentTime - sample) > 0.02) {
+          const seeked = waitFor("seeked"); sourceVideo.currentTime = Math.min(sample,duration); await seeked;
+        }
+        if (sourceVideo.readyState >= 2) {
+          const stamp = Math.max(performance.now(),lastTimestamp+1); lastTimestamp = stamp;
+          const result = landmarker.detectForVideo(sourceVideo,stamp);
+          const players = assignPlayers(result.landmarks || []);
+          frames.push({t:Number(sample.toFixed(3)),players:players.map(track=>({
+            id:"P"+track.id,x:Number(track.x.toFixed(5)),y:Number(track.y.toFixed(5)),
+            feet:track.feet?{x:Number(track.feet.x.toFixed(5)),y:Number(track.feet.y.toFixed(5))}:null,
+            isServer:false,court:null,
+            landmarks:(track.pose||[]).map(p=>({x:Number(p.x.toFixed(5)),y:Number(p.y.toFixed(5)),z:Number(p.z.toFixed(5)),v:Number((p.visibility??0).toFixed(3))}))
+          }))});
+        }
+        sample += 1;
+      }
+    } finally { tracks = previousTracks; }
+    const detections = frames.reduce((n,frame)=>n+frame.players.length,0);
+    if (!detections) throw new Error("MediaPipe could not detect players. Try a wider, brighter, fixed camera view.");
+    return {app:"Badminton AI Coach",version:APP_VERSION,matchType:document.getElementById("matchType").value,maxPlayers:Number(document.getElementById("maxPlayers").value),mePlayerId:document.getElementById("uploadedSelfPlayer")?.value||"P1",recordingDate:new Date().toISOString(),durationSeconds:Number(duration.toFixed(3)),frameCount:frames.length,dataType:"uploaded_video_pose_landmarks_screen_coordinates",source:"uploaded_video_mediapipe",samplingIntervalSeconds:1,poseModel:"MediaPipe Pose Landmarker Full",courtCalibration:{calibrated:false,mappingMethod:"screen_normalized_coordinates"},frames};
+  } finally { sourceVideo.removeAttribute("src"); sourceVideo.load(); URL.revokeObjectURL(url); }
+}
+
 async function uploadExistingVideoForAnalysis(file) {
   if (!CLOUD_FEATURES_ENABLED) {
     document.getElementById("existingVideoStatus").textContent = "V3 local development mode: cloud upload is disabled until the V3 API is ready.";
@@ -1861,8 +1907,11 @@ async function uploadExistingVideoForAnalysis(file) {
     uploadStage = "Uploading video to Google Cloud Storage";
     status.textContent = "Uploading video to Google Cloud Storage…";
     await uploadBlobInChunks(data.upload_url, file, "Uploading existing video", status);
-    uploadStage = "Uploading analysis metadata to Google Cloud Storage";
-    const movement = new Blob([JSON.stringify({app:"Badminton AI Coach",version:APP_VERSION,dataType:"video_only_analysis",frameCount:0,frames:[],source:"uploaded_video"})],{type:"application/json"});
+    uploadStage = "Running on-device MediaPipe player analysis";
+    status.textContent = "Preparing MediaPipe player tracking. Keep this tab open while analysis runs…";
+    const movementData = await analyseUploadedVideoLocally(file,status);
+    const movement = new Blob([JSON.stringify(movementData)],{type:"application/json"});
+    uploadStage = "Uploading player movement data to Google Cloud Storage";
     await uploadBlobInChunks(data.movement_upload_url, movement, "Uploading analysis metadata", status);
     uploadStage = "Confirming upload and starting TrackNet job";
     status.textContent = "Confirming upload and starting analysis…";
@@ -1871,7 +1920,7 @@ async function uploadExistingVideoForAnalysis(file) {
     if (!complete.ok) throw new Error(result.detail || "Could not start analysis.");
     status.textContent = "Upload verified. TrackNet analysis started.";
     cloudResults.style.display="block";
-    cloudResults.textContent = "Existing video uploaded · " + formatBytes(file.size) + " · Job " + result.job_id + ". Shuttle analysis is running; no player movement was recorded by this app.";
+    cloudResults.textContent = "Video uploaded · " + formatBytes(file.size) + " · " + movementData.frameCount + " MediaPipe samples · " + movementData.frames.reduce((n,f)=>n+f.players.length,0) + " player detections · TrackNet shuttle analysis is running.";
     pollAnalysisJob(CLOUD_API_BASE,data.job_id);
     await refreshMatchHistory();
   } catch(error) {
@@ -4013,10 +4062,12 @@ stopCameraBtn.addEventListener("click", () => {
 function drawPlayerHeatmap(sourceFrames = recordedFrames) {
   const selectedPlayer = heatmapPlayerSelect.value;
   const points = [];
+  let screenRelative = false;
   for (const frame of sourceFrames) {
     for (const player of (frame.players || [])) {
       if (selectedPlayer !== "all" && player.id !== selectedPlayer) continue;
       if (player.court && player.court.insideCourt && Number.isFinite(player.court.x) && Number.isFinite(player.court.y)) points.push(player.court);
+      else { const position = player.feet || player; if (Number.isFinite(position.x) && Number.isFinite(position.y)) { points.push(position); screenRelative = true; } }
     }
   }
   if (!points.length) {
@@ -4029,7 +4080,7 @@ function drawPlayerHeatmap(sourceFrames = recordedFrames) {
   const w = heatmapCanvas.width, h = heatmapCanvas.height;
   hctx.clearRect(0,0,w,h);
   hctx.fillStyle = "#176b45"; hctx.fillRect(0,0,w,h);
-  const sx = w / COURT_WIDTH_M, sy = h / COURT_LENGTH_M;
+  const sx = screenRelative ? w : w / COURT_WIDTH_M, sy = screenRelative ? h : h / COURT_LENGTH_M;
   hctx.strokeStyle = "rgba(255,255,255,.9)"; hctx.lineWidth = 3;
   hctx.strokeRect(2,2,w-4,h-4);
   hctx.beginPath();
@@ -4049,7 +4100,7 @@ function drawPlayerHeatmap(sourceFrames = recordedFrames) {
     gradient.addColorStop(1,"rgba(255,220,80,0)");
     hctx.fillStyle = gradient; hctx.beginPath(); hctx.arc(x,y,radius,0,Math.PI*2); hctx.fill();
   }
-  heatmapStatus.textContent = points.length + " calibrated position samples plotted for " + (selectedPlayer === "all" ? "all players" : selectedPlayer) + ". This is a position-density heatmap, not a shot or effort measurement.";
+  heatmapStatus.textContent = points.length + " position samples plotted for " + (selectedPlayer === "all" ? "all players" : selectedPlayer) + (screenRelative ? ". Screen-relative view only — calibrate the court for metre-based mapping." : " on the calibrated court.") + " This is a position-density heatmap, not a shot or effort measurement.";
 }
 
 async function autoSaveMatchHeatmaps(localMatchId, movementFrames) {
